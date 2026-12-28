@@ -1,7 +1,7 @@
 {
     "group":  "Trap-Cancel",
-    "finishedAt":  "2026-12-28 23:46:51",
-    "seconds":  25.9,
+    "finishedAt":  "2026-12-29 03:50:21",
+    "seconds":  34.4,
     "passed":  4,
     "failed":  0,
     "skipped":  0,
@@ -36,7 +36,7 @@
                       "result":  "合格",
                       "expected":  "完了/完了",
                       "actual":  "完了/完了",
-                      "evidence":  "<作業場所>\\Trap-Cancel\\out-trap\\JspAudit_steps_20261228_234635\\data\\result.json"
+                      "evidence":  "<作業場所>\\Trap-Cancel\\out-trap\\JspAudit_steps_20261229_035003\\data\\result.json"
                   }
               ]
 }

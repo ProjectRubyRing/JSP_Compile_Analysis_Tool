@@ -1,6 +1,6 @@
 # 検証結果
 
-合格 288、不合格 0、未実施 0（21 組）。
+合格 298、不合格 0、未実施 0（21 組）。
 
 ## 実行環境
 
@@ -8,10 +8,10 @@
 |---|---|
 | OS | Microsoft Windows 11 Home 10.0.26300（64 ビット） |
 | PowerShell | Desktop 5.1.26100.10248、CLR 4.0.30319.42000 |
-| JDK | Eclipse Adoptium 21.0.12.1+1-LTS |
+| JDK | Eclipse Adoptium 21.0.13.1+2-LTS |
 | Excel | 16.0.20817.20000（x64） |
-| EAP 8.1.0 | Red Hat JBoss Enterprise Application Platform - Version 8.1 |
-| EAP 8.1.9 | Red Hat JBoss Enterprise Application Platform - Version 8.1 Update 9.0 |
+| EAP 8.1.0 | 今回はなし（Product と Live の組は、下の表の実行日時に、製品がある環境で行った結果） |
+| EAP 8.1.9 | 今回はなし（Product と Live の組は、下の表の実行日時に、製品がある環境で行った結果） |
 
 製品は、Red Hat の公開 Maven リポジトリから検証用に組み立てたものを使いました。配布物には含みません。
 
@@ -19,16 +19,16 @@
 
 | 組 | 内容 | 合格 | 不合格 | 未実施 | 実行日時 |
 |---|---|---:|---:|---:|---|
-| Unit | 単体: class の読取り、判定境界、診断の分類、比較（D・E） | 82 | 0 | 0 | 2026-12-28 23:50:03 |
-| Public | 公開版だけでの実コンパイル（A・C・D・E・G） | 73 | 0 | 0 | 2026-12-28 23:50:29 |
-| Passive-NoJdk | JDK なし・コンパイルを許可しない場合（A） | 7 | 0 | 0 | 2026-12-28 23:46:53 |
-| Passive-Input | 壊れた WAR、JSP なし、危険なパス、servlet-container の選択（C・F） | 16 | 0 | 0 | 2026-12-28 23:47:40 |
-| Passive-Output | 出力先・指定の誤り・同時実行・しきい値（F） | 6 | 0 | 0 | 2026-12-28 23:47:46 |
-| Existing-Provenance | 既存 class・ログの取込と出所の確認 | 13 | 0 | 0 | 2026-12-28 23:48:10 |
-| Existing-Damaged | 欠け・破損・重複、WAR 内の事前コンパイル済み class（F） | 4 | 0 | 0 | 2026-12-28 23:48:20 |
-| Existing-Mapping | SMAP がない class の対応付け | 3 | 0 | 0 | 2026-12-28 23:47:59 |
-| Trap-Stuck | 応答しない JSP・JVM を落とす JSP（F） | 4 | 0 | 0 | 2026-12-28 23:47:28 |
-| Trap-Cancel | 中止と再実行（F） | 4 | 0 | 0 | 2026-12-28 23:46:51 |
+| Unit | 単体: class の読取り、判定境界、診断の分類、比較（D・E）、同梱 JAR の復元 | 90 | 0 | 0 | 2026-12-29 03:59:57 |
+| Public | 公開版だけでの実コンパイル（A・C・D・E・G） | 73 | 0 | 0 | 2026-12-29 03:50:52 |
+| Passive-NoJdk | JDK なし・コンパイルを許可しない場合（A） | 7 | 0 | 0 | 2026-12-29 03:50:46 |
+| Passive-Input | 壊れた WAR、JSP なし、危険なパス、servlet-container の選択（C・F） | 16 | 0 | 0 | 2026-12-29 03:51:31 |
+| Passive-Output | 出力先・指定の誤り・同時実行・しきい値（F） | 6 | 0 | 0 | 2026-12-29 03:51:22 |
+| Existing-Provenance | 既存 class・ログの取込と出所の確認 | 13 | 0 | 0 | 2026-12-29 03:51:41 |
+| Existing-Damaged | 欠け・破損・重複、WAR 内の事前コンパイル済み class（F） | 4 | 0 | 0 | 2026-12-29 03:51:51 |
+| Existing-Mapping | SMAP がない class の対応付け | 3 | 0 | 0 | 2026-12-29 03:51:47 |
+| Trap-Stuck | 応答しない JSP・JVM を落とす JSP（F） | 4 | 0 | 0 | 2026-12-29 03:50:44 |
+| Trap-Cancel | 中止と再実行（F） | 4 | 0 | 0 | 2026-12-29 03:50:21 |
 | Product-Both | 製品 8.1.0 と 8.1.9（B・E・G） | 13 | 0 | 0 | 2026-12-28 23:50:34 |
 | Product-Single | 片方の製品だけ（B・E） | 7 | 0 | 0 | 2026-12-28 23:47:23 |
 | Product-Wrong | 指定誤り・逆指定・同じホーム・別版の混入・古い生成物（B） | 7 | 0 | 0 | 2026-12-28 23:48:18 |
@@ -36,10 +36,10 @@
 | Live-819 | 稼働中の EAP 8.1.9 が生成した class との照合（B） | 4 | 0 | 0 | 2026-12-28 23:49:38 |
 | LiveCustom-810 | 同、JSP 設定を変えた EAP 8.1.0（B） | 4 | 0 | 0 | 2026-12-28 23:49:38 |
 | LiveCustom-819 | 同、JSP 設定を変えた EAP 8.1.9（B） | 4 | 0 | 0 | 2026-12-28 23:49:38 |
-| Bat | 起動用 BAT: 特殊文字を含むパス、終了コード、実行ポリシーの案内（G） | 8 | 0 | 0 | 2026-12-28 23:47:55 |
-| Zip | 配布 ZIP だけでの動作（A・G） | 7 | 0 | 0 | 2026-12-28 23:51:44 |
-| Gui | BAT のダブルクリックと画面（F・G） | 8 | 0 | 0 | 2026-12-28 23:52:50 |
-| Excel | Excel 実機での表示・印刷・修復の確認（G） | 10 | 0 | 0 | 2026-12-28 23:51:07 |
+| Bat | 起動用 BAT: 特殊文字を含むパス、終了コード、実行ポリシーの案内（G） | 9 | 0 | 0 | 2026-12-29 03:51:36 |
+| Zip | 配布 ZIP だけでの動作（A・G） | 8 | 0 | 0 | 2026-12-29 04:00:22 |
+| Gui | BAT のダブルクリックと画面（F・G） | 8 | 0 | 0 | 2026-12-29 03:56:29 |
+| Excel | Excel 実機での表示・印刷・修復の確認（G） | 10 | 0 | 0 | 2026-12-29 03:52:37 |
 
 ## Unit
 
@@ -127,35 +127,43 @@
 | U-settings-secret | 秘密値を収集しない（Jasper 以外のプロパティは読まない） | org.apache.jasper.compiler.Parser.STRICT_WHITESPACE | org.apache.jasper.compiler.Parser.STRICT_WHITESPACE | 合格 |  |
 | U-settings-init | 初期化パラメーターへの変換 | True/True | True/True | 合格 |  |
 | U-settings-dmr | jboss-cli の出力（DMR 形式）を読む | false/17/${x:true}/False | false/17/${x:true}/False | 合格 |  |
+| U-jar-restore | 同梱の JAR を Base64 から復元すると、公開版の 23 個すべてが dependencies.json（Maven Central の配布物）の SHA-256 と一致する | 26/26/23/0 | 26/26/23/0 | 合格 | %TEMP%\jspaudit-unit-37d178735ab04c3ca08b46bb11e2c01c\作業 (A&B) 100%\engine\7b56fe8728728758 |
+| U-jar-parallel | 同時に 3 つ復元しても、1 か所にそろい、書きかけのファイルを残さない | 1/0 | 1/0 | 合格 |  |
+| U-jar-module | module.xml（21 個）も復元先に置き、それが指す JAR は、すべて同じフォルダーにある | 21/0 | 21/0 | 合格 |  |
+| U-b64-roundtrip | 変換スクリプトで Base64 にして戻すと、元と同じになる。Base64 は 76 文字ごとに改行する | 110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b/76 | 110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b/76 | 合格 |  |
+| U-jar-reuse | 復元済みで正しい JAR は、作り直さない | 01/01/2020 00:00:00 | 01/01/2020 00:00:00 | 合格 |  |
+| U-jar-repair | 復元済みの JAR が壊れていれば、使わずに作り直す | 110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b | 110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b | 合格 |  |
+| U-jar-version | 中身が違う版のツールは、別の場所へ復元する（互いに上書きしない） | True | True | 合格 |  |
+| U-jar-broken | 同梱のテキストが壊れている・ないときは、ファイル名を示して止まり、JAR を作らない | True/True/True/0 | True/True/True/0 | 合格 | SHA-256 が engine\jars.sha256 と一致しない（ファイルが壊れているか、別の版が混ざっている）: %TEMP%\jspaudit-unit-37d178735ab04c3ca08b46bb11e2c01c\mini\engine\public\m\main\a.jar.b64 / Base64 として読めない（ファイルが壊れている）: %TEMP%\jspaudit-unit-37d178735ab04c3ca08b46bb11e2c01c\mini\engine\public\m\main\a.jar.b64 / ファイル '%TEMP%\jspaudit-unit-37d178735ab04c3ca08b46bb11e2c01c\mini\engine\public\m\main\a.jar.b64' が見つかりませんでした。 |
 
 ## Public
 
 | ID | 確認したこと | 期待値 | 実測値 | 合否 | 証跡 |
 |---|---|---|---|---|---|
-| A-exit | 失敗や超過を含む WAR でも最後まで完了（終了コード 1） | 1 | 1 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| A-class | 生成 class が実在し、code_length が得られる | True/True/True | True/True/True | 合格 | <作業場所>\Public\work-public\20261228-235010-e9aaf2\lane_refNew\scratch\r1\b2\org\apache\jsp\view\a_jsp.class |
-| A-product-blank | 製品 2 版には値を転記しない（全ページ未測定・値なし） | 0 | 0 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| A-product-diff-blank | 製品どうしの差分はすべて空欄 | 0 | 0 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| A-engine | 同梱の Jastow / ECJ を読み込んだ（製品 JAR ではない） | 2.2.8.Final,2.2.10.Final/True | 2.2.8.Final,2.2.10.Final/True | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| A-not-copied | 2 構成は別々に実測（同じ結果の複写ではない） | True | True | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
+| A-exit | 失敗や超過を含む WAR でも最後まで完了（終了コード 1） | 1 | 1 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| A-class | 生成 class が実在し、code_length が得られる | True/True/True | True/True/True | 合格 | <作業場所>\Public\work-public\20261229-035023-cfef20\lane_refNew\scratch\r1\b2\org\apache\jsp\view\a_jsp.class |
+| A-product-blank | 製品 2 版には値を転記しない（全ページ未測定・値なし） | 0 | 0 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| A-product-diff-blank | 製品どうしの差分はすべて空欄 | 0 | 0 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| A-engine | 同梱の Jastow / ECJ（Base64 から復元した JAR）だけを読み込んだ（製品 JAR ではない） | 2.2.8.Final,2.2.10.Final/0 | 2.2.8.Final,2.2.10.Final/0 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| A-not-copied | 2 構成は別々に実測（同じ結果の複写ではない） | True | True | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
 | A-war-unchanged | 原本の WAR を変更しない | EB1FE6B774ECE816B51A198015022135AC53368FDA80DF1E4B444EB6114174F7 | EB1FE6B774ECE816B51A198015022135AC53368FDA80DF1E4B444EB6114174F7 | 合格 |  |
-| C-/日本語/一覧 表示.jsp | 日本語・空白・BOM・CRLF を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/legacy/sjis.jsp | CP932（①を含む） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/view/a.jsp | 同名別階層（view） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/admin/a.jsp | 同名別階層（admin） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/view/A.jsp | 大小文字だけ違う名前 を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/WEB-INF/jsp/hidden.jsp | WEB-INF 配下 を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/doc/page.jspx | JSPX と jsp:directive.include を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/named/entry.page | web.xml の jsp-file を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/extra/report.mapped | jsp-property-group の追加拡張子 を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/lib/from-jar.jsp | JAR の META-INF/resources を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/tag/jstl.jsp | JSTL を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/tag/scripting-var.jsp | TagExtraInfo とスクリプト変数・useBean を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/tag/tagfile.jsp | タグファイル（WAR と JAR） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/WEB-INF/tags/box.tag | 共有タグ（WAR） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-/WEB-INF/tags/xml.tagx | 共有タグ（XML 形式の .tagx） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-WEB-INF/lib/test-tags.jar!/META-INF/tags/panel.tag | 共有タグ（JAR） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
-| C-case | 大小文字違いの 2 ページが混ざらない（クラス名とハッシュが別） | org.apache.jsp.view.a_jsp/org.apache.jsp.view.A_jsp/True | org.apache.jsp.view.a_jsp/org.apache.jsp.view.A_jsp/True | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
+| C-/日本語/一覧 表示.jsp | 日本語・空白・BOM・CRLF を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/legacy/sjis.jsp | CP932（①を含む） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/view/a.jsp | 同名別階層（view） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/admin/a.jsp | 同名別階層（admin） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/view/A.jsp | 大小文字だけ違う名前 を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/WEB-INF/jsp/hidden.jsp | WEB-INF 配下 を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/doc/page.jspx | JSPX と jsp:directive.include を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/named/entry.page | web.xml の jsp-file を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/extra/report.mapped | jsp-property-group の追加拡張子 を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/lib/from-jar.jsp | JAR の META-INF/resources を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/tag/jstl.jsp | JSTL を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/tag/scripting-var.jsp | TagExtraInfo とスクリプト変数・useBean を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/tag/tagfile.jsp | タグファイル（WAR と JAR） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/WEB-INF/tags/box.tag | 共有タグ（WAR） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-/WEB-INF/tags/xml.tagx | 共有タグ（XML 形式の .tagx） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-WEB-INF/lib/test-tags.jar!/META-INF/tags/panel.tag | 共有タグ（JAR） を完全測定できる | 完全測定 | 完全測定 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
+| C-case | 大小文字違いの 2 ページが混ざらない（クラス名とハッシュが別） | org.apache.jsp.view.a_jsp/org.apache.jsp.view.A_jsp/True | org.apache.jsp.view.a_jsp/org.apache.jsp.view.A_jsp/True | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
 | C-big-source | 原本が 65,535 bytes を超えても、メソッドが小さければ通常 | True/通常 | True/通常 | 合格 | 99099 bytes / M=273 |
 | C-big-class | class 全体が 65,535 bytes を超えても、メソッドが小さければ通常 | True/通常 | True/通常 | 合格 | class 126256 bytes / M=24002 |
 | C-static-include | 小さな親が静的取込で大きくなり、原因の取込元が分かる | True/注意//WEB-INF/inc/big.jspf | True/注意//WEB-INF/inc/big.jspf | 合格 | 原本 161 bytes / M=53072 |
@@ -186,7 +194,7 @@
 | E-recursive | 取込の循環を検出し、経路を示す | 取込の循環/True | 取込の循環/True | 合格 |  |
 | E-syntax-line | 診断に JSP の行番号と生成 Java が付く | /error/syntax.jsp:3/syntax_jsp.java/True | /error/syntax.jsp:3/syntax_jsp.java/True | 合格 |  |
 | E-tag-both | 1 つの壊れたタグを使う 2 ページの両方からタグを追える | /WEB-INF/tags/broken.tag,/WEB-INF/tags/broken.tag | /WEB-INF/tags/broken.tag,/WEB-INF/tags/broken.tag | 合格 |  |
-| E-ref-newly | 公開版どうしで「旧構成で成功 → 新構成で超過」を検出 | /limit/new-over.jsp | /limit/new-over.jsp | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\data\result.json |
+| E-ref-newly | 公開版どうしで「旧構成で成功 → 新構成で超過」を検出 | /limit/new-over.jsp | /limit/new-over.jsp | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\data\result.json |
 | E-java-saved | 失敗した生成 Java を残せる | True | True | 合格 |  |
 | E-steps-refOld | 段階を上げると、95% 以上の成功例と実際の超過の両方が出る。超過に数値は出ず、後のページも続く（refOld） | True/True/0/完全測定 | True/True/0/完全測定 | 合格 | 最大の成功 65503、超過 7 件 |
 | E-steps-refNew | 段階を上げると、95% 以上の成功例と実際の超過の両方が出る。超過に数値は出ず、後のページも続く（refNew） | True/True/0/完全測定 | True/True/0/完全測定 | 合格 | 最大の成功 65503、超過 9 件 |
@@ -195,10 +203,10 @@
 | A-total-old | 状態別の合計が対象数と一致（old） | 51 | 51 | 合格 |  |
 | A-total-new | 状態別の合計が対象数と一致（new） | 51 | 51 | 合格 |  |
 | D-independent | 実生成 class の code_length が、独立した Java 実装の読取り結果と全件一致（36 classes, 359 methods） | 359/0 | 359/0 | 合格 | <作業場所>\Public\independent.tsv |
-| D-javap | javap で見た最後の命令（return、1 byte）の位置とも矛盾しない | 63823/return | 63823/return | 合格 | <作業場所>\Public\work-public\20261228-235010-e9aaf2\lane_refNew\scratch\r1\b1\org\apache\jsp\limit\near_002d95_jsp.class |
-| C-ties | 最大が同じ長さで 2 つあるとき、両方に最大の印を付ける | t1,t2/1 | t1,t2/1 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\JspAudit_main_20261228_235010.xlsx |
-| G-methods | 06 の行数と code_length の合計が元データと一致 | 727/1203160 | 727/1203160 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\JspAudit_main_20261228_235010.xlsx |
-| G-list | 04 の全行（107 行）が元データと一致し、残り = 65,535 − M | 0 | 0 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261228_235010\JspAudit_main_20261228_235010.xlsx |
+| D-javap | javap で見た最後の命令（return、1 byte）の位置とも矛盾しない | 63823/return | 63823/return | 合格 | <作業場所>\Public\work-public\20261229-035023-cfef20\lane_refNew\scratch\r1\b1\org\apache\jsp\limit\near_002d95_jsp.class |
+| C-ties | 最大が同じ長さで 2 つあるとき、両方に最大の印を付ける | t1,t2/1 | t1,t2/1 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\JspAudit_main_20261229_035023.xlsx |
+| G-methods | 06 の行数と code_length の合計が元データと一致 | 727/1203160 | 727/1203160 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\JspAudit_main_20261229_035023.xlsx |
+| G-list | 04 の全行（107 行）が元データと一致し、残り = 65,535 − M | 0 | 0 | 合格 | <作業場所>\Public\out-public\JspAudit_main_20261229_035023\JspAudit_main_20261229_035023.xlsx |
 | G-derived | 06 の残りと使用率（丸め前の値）を再計算して一致 | 0 | 0 | 合格 |  |
 | G-names | 日本語のファイル名が ? に化けた値を、どのシートにも出さない | 0 | 0 | 合格 |  |
 | G-label | 「公開版で実測・EAP への適用は参考」を、結果を載せる全シートに表示する |  |  | 合格 |  |
@@ -210,13 +218,13 @@
 
 | ID | 確認したこと | 期待値 | 実測値 | 合否 | 証跡 |
 |---|---|---|---|---|---|
-| A-nojdk | JDK がなくても終了せず、棚卸しと Excel 出力ができる | 1/True | 1/True | 合格 | <作業場所>\Passive-NoJdk\out-passive\JspAudit_main_20261228_234651\JspAudit_main_20261228_234651.xlsx |
+| A-nojdk | JDK がなくても終了せず、棚卸しと Excel 出力ができる | 1/True | 1/True | 合格 | <作業場所>\Passive-NoJdk\out-passive\JspAudit_main_20261229_035044\JspAudit_main_20261229_035044.xlsx |
 | A-nojdk-row | 原本 bytes を出し、メソッド長は未測定、必要条件を示す | 未測定/True/True | 未測定/True/True | 合格 | メソッド長は未測定。必要条件: JDK 21 の指定と WAR の信頼確認、または既存 class の取込 |
 | A-nojdk-overview | 未測定を「問題なし」と表示しない。原本の大きい順は参考と明記 | True/True | True/True | 合格 |  |
 | A-nojdk-include | 受動走査で取込関係を出す（コメント内は拾わない・推定と明記） | 1//WEB-INF/inc/big.jspf/受動走査（推定） | 1//WEB-INF/inc/big.jspf/受動走査（推定） | 合格 |  |
 | A-nojdk-bom | BOM と pageEncoding を記録 | UTF-8/UTF-8 | UTF-8/UTF-8 | 合格 |  |
 | A-nojdk-bytes | 原本 bytes は ZipArchiveEntry.Length と全件一致 | 0 | 0 | 合格 |  |
-| A-untrusted | 信頼の確認がなければ、JDK があってもコンパイルしない | 0/False | 0/False | 合格 | <作業場所>\Passive-NoJdk\out-passive\JspAudit_main_20261228_234648\data\result.json |
+| A-untrusted | 信頼の確認がなければ、JDK があってもコンパイルしない | 0/False | 0/False | 合格 | <作業場所>\Passive-NoJdk\out-passive\JspAudit_main_20261229_035030\data\result.json |
 
 ## Passive-Input
 
@@ -224,7 +232,7 @@
 |---|---|---|---|---|---|
 | F-broken | 壊れた WAR: 理由を示して終了コード 2、報告書は残す | 2/True/True | 2/True/True | 合格 | ZIP の終端レコードが見つからない（WAR が壊れているか、ZIP 形式ではない） |
 | F-ear | EAR を選んだ場合は、中の WAR を指定するよう案内する | True | True | 合格 |  |
-| F-empty | JSP がない WAR: その旨を示して正常に終える | 0/翻訳対象の JSP が WAR 内にない | 0/翻訳対象の JSP が WAR 内にない | 合格 | <作業場所>\Passive-Input\out-passive\JspAudit_empty_20261228_234635\JspAudit_empty_20261228_234635.xlsx |
+| F-empty | JSP がない WAR: その旨を示して正常に終える | 0/翻訳対象の JSP が WAR 内にない | 0/翻訳対象の JSP が WAR 内にない | 合格 | <作業場所>\Passive-Input\out-passive\JspAudit_empty_20261229_035000\JspAudit_empty_20261229_035000.xlsx |
 | C-container | jboss-web.xml が指定する servlet-container の JSP 設定を使う（既定のものを使わない） | false/True/10 | false/True/10 | 合格 | 設定ファイル（two-containers.xml、servlet-container special） |
 | C-container-note | 設定ファイルがない側には、反映できていないことを警告する | True | True | 合格 |  |
 | C-jspfile-both | *.jsp と jsp-file の両方から届くページは通常の設定で測り、もう一方の経路を注記する | True/True | True/True | 合格 |  |
@@ -248,13 +256,13 @@
 | F-threshold | しきい値の順序が不正: 終了コード 4 | 4/True | 4/True | 合格 |  |
 | F-rerun | 同じ WAR を同時に 2 回実行しても、互いの結果を上書きしない | True/True | True/True | 合格 |  |
 | F-work-clean | 作業データは終了時に消える | False | False | 合格 |  |
-| F-threshold-custom | 変更したしきい値で判定する | 注意/警告 | 注意/警告 | 合格 | <作業場所>\Passive-Output\out-passive\JspAudit_main_20261228_234731\data\result.json |
+| F-threshold-custom | 変更したしきい値で判定する | 注意/警告 | 注意/警告 | 合格 | <作業場所>\Passive-Output\out-passive\JspAudit_main_20261229_035104\data\result.json |
 
 ## Existing-Provenance
 
 | ID | 確認したこと | 期待値 | 実測値 | 合否 | 証跡 |
 |---|---|---|---|---|---|
-| X-verified | EAP も JDK もなしで、出所を確認できた生成物を該当版として使う | old/new | old/new | 合格 | <作業場所>\Existing-Provenance\out-existing\JspAudit_main_20261228_234808\data\result.json |
+| X-verified | EAP も JDK もなしで、出所を確認できた生成物を該当版として使う | old/new | old/new | 合格 | <作業場所>\Existing-Provenance\out-existing\JspAudit_main_20261229_035138\data\result.json |
 | X-diff | 既存生成物どうしで差分を計算し、方式を明示 | 比較可（既存生成物を含む）/22032/3 | 比較可（既存生成物を含む）/22032/3 | 合格 | 旧版は通常、新版は危険（残り 2,084、旧版との差 +22,032） |
 | X-log | 取り込んだログのメソッド長超過を、旧成功→新超過として最優先にする | 1/上限超過・コンパイル失敗/True | 1/上限超過・コンパイル失敗/True | 合格 | 対応の根拠: ログの要求 URI /app/limit/new-over.jsp（動的 include 先の失敗なら別のページの可能性がある） |
 | X-log-syntax | ログの構文エラーはメソッド長超過に混ぜない | 構文エラー | 構文エラー | 合格 |  |
@@ -275,7 +283,7 @@
 | F-partial | 内部クラスが欠けていれば部分測定とし、完全測定の通常判定を与えない | 部分測定/判定不可/True | 部分測定/判定不可/True | 合格 | 観測できた範囲の最大値: 内部クラス org.apache.jsp.inner.fragment_jsp$Helper の .class がない |
 | F-corrupt | 壊れた class は解析失敗として残し、値を出さない | 未測定/解析失敗/True | 未測定/解析失敗/True | 合格 | ファイルが途中で終わっている（Utf8、位置 137181、必要 16 bytes、残り 4 bytes） |
 | F-duplicate | 同じ名前の class が 2 か所にあれば二重に数えず、その旨を記録 | True | True | 合格 |  |
-| X-precompiled | WAR 内の事前コンパイル済み class を別枠で測り、再コンパイルとの差を示す | 完全測定/41419/22032 | 完全測定/41419/22032 | 合格 | <作業場所>\Existing-Damaged\out-existing\JspAudit_precompiled_20261228_234809\JspAudit_precompiled_20261228_234809.xlsx |
+| X-precompiled | WAR 内の事前コンパイル済み class を別枠で測り、再コンパイルとの差を示す | 完全測定/41419/22032 | 完全測定/41419/22032 | 合格 | <作業場所>\Existing-Damaged\out-existing\JspAudit_precompiled_20261229_035139\JspAudit_precompiled_20261229_035139.xlsx |
 
 ## Existing-Mapping
 
@@ -301,7 +309,7 @@
 | F-cancel | 中止: 途中結果を残し、未処理数を明示して Excel も出力 | True/中止/True/True/29 | True/中止/True/True/29 | 合格 | 利用者が中止した。未処理 26 件（処理済み 3、未処理 26） |
 | F-cancel-process | 起動した JVM だけを終了し、残さない | 1/0 | 1/0 | 合格 |  |
 | F-cancel-exit | 中止の終了コードは 3 | 3 | 3 | 合格 |  |
-| F-restart | 中止後に同じ指定で再実行すると、最後まで完了する | 完了/完了 | 完了/完了 | 合格 | <作業場所>\Trap-Cancel\out-trap\JspAudit_steps_20261228_234635\data\result.json |
+| F-restart | 中止後に同じ指定で再実行すると、最後まで完了する | 完了/完了 | 完了/完了 | 合格 | <作業場所>\Trap-Cancel\out-trap\JspAudit_steps_20261229_035003\data\result.json |
 
 ## Product-Both
 
@@ -385,8 +393,9 @@
 
 | ID | 確認したこと | 期待値 | 実測値 | 合否 | 証跡 |
 |---|---|---|---|---|---|
-| G-bat-path | 日本語・空白・括弧・&・% を含む場所の BAT から、実コンパイルして Excel を出力する | 0/True | 0/True | 合格 | <作業場所>\Bat\試験 用 (A&B) 100%\出力 (結果&記録)\JspAudit_container_20261228_234711\JspAudit_container_20261228_234711.xlsx |
+| G-bat-path | 日本語・空白・括弧・&・% を含む場所の BAT から、実コンパイルして Excel を出力する | 0/True | 0/True | 合格 | <作業場所>\Bat\試験 用 (A&B) 100%\出力 (結果&記録)\JspAudit_container_20261229_035016\JspAudit_container_20261229_035016.xlsx |
 | G-bat-exit | BAT が PowerShell 側の終了コード（4: 指定の誤り）を返す | 4 | 4 | 合格 |  |
+| G-jar-broken | 同梱の JAR のテキストが途中で切れているとき、使わずに理由と対処を示し、棚卸しだけの報告書を出して 1 を返す | 1/True/True | 1/True/True | 合格 | 復元できない: Base64 として読めない（ファイルが壊れている）: <作業場所>\Bat\試験 用 (A&B) 100%\engine\helper\jspaudit-boot.jar.b64 |
 | G-policy-ask | 実行ポリシーが Restricted（Windows の初期状態）のとき、日本語で説明して確認する。N なら何もしない | True/False/5 | True/False/5 | 合格 |  |
 | G-policy-args | 同じ状態で引数付きのときは、確認せずに対処を示し、測定結果の 1 と紛れない終了コード 5 を返す | True/5 | True/5 | 合格 |  |
 | G-policy-signed | 署名を必須とするポリシー（AllSigned）のとき、組織への依頼を案内する | True/5 | True/5 | 合格 |  |
@@ -398,24 +407,25 @@
 
 | ID | 確認したこと | 期待値 | 実測値 | 合否 | 証跡 |
 |---|---|---|---|---|---|
-| A-zip-extract | エクスプローラーの機能で、日本語・空白・括弧・& を含む場所へ全ファイルを展開でき、SHA-256 が一覧と一致する | 159/0 | 159/0 | 合格 | <作業場所>\配布 確認 (A&B)\JspAudit_v1.0.0 |
+| A-zip-extract | エクスプローラーの機能で、日本語・空白・括弧・& を含む場所へ全ファイルを展開でき、SHA-256 が一覧と一致する | 164/0 | 164/0 | 合格 | <作業場所>\配布 確認 (A&B)\JspAudit_v1.0.0 |
+| A-zip-text | JAR や Excel などのバイナリを含まず、すべてテキスト | 0 | 0 | 合格 | Base64 にした JAR は 27 個  |
 | A-zip-clean | 製品の JAR・取得キャッシュ・作業データ・WAR を含まない | 0/False/0 | 0/False/0 | 合格 | 27 個の JAR |
-| A-zip-compile | 配布 ZIP と JDK だけで、JSP の実コンパイルと計測に成功する | 1/完全測定/True | 1/完全測定/True | 合格 | M=63823、<作業場所>\出力 (結果&記録)\JspAudit_main_20261228_235135\JspAudit_main_20261228_235135.xlsx |
-| A-zip-offline | 実行中、ツールのプロセス（5 個）は TCP 接続を開かない（84 回採取） | 0 | 0 | 合格 |  |
-| A-zip-jars | 読み込んだ JAR は、すべて展開した場所のもの | 0 | 0 | 合格 |  |
-| A-zip-readonly | 実行しても、展開したファイルは変わらず、増えない | 159/0 | 159/0 | 合格 |  |
+| A-zip-compile | 配布 ZIP と JDK だけで、JSP の実コンパイルと計測に成功する | 1/完全測定/True | 1/完全測定/True | 合格 | M=63823、<作業場所>\出力 (結果&記録)\JspAudit_main_20261229_040012\JspAudit_main_20261229_040012.xlsx |
+| A-zip-offline | 実行中、ツールのプロセス（5 個）は TCP 接続を開かない（90 回採取） | 0 | 0 | 合格 |  |
+| A-zip-jars | 読み込んだ JAR は、すべて ZIP の Base64 から作業フォルダーへ復元したもの（日本語・空白・括弧・&・% を含む場所） | 0 | 0 | 合格 |  |
+| A-zip-readonly | 実行しても、展開したファイルは変わらず、増えない | 164/0 | 164/0 | 合格 |  |
 | A-zip-nonet | 実行時のソースに、ネットワークへ接続する処理がない |  |  | 合格 |  |
 
 ## Gui
 
 | ID | 確認したこと | 期待値 | 実測値 | 合否 | 証跡 |
 |---|---|---|---|---|---|
-| G-gui | BAT のダブルクリック → WAR 指定 → 環境チェック → 解析開始 → 完了 → 画面を閉じる（場所: <作業場所>\配布 確認 (A&B)\JspAudit_v1.0.0） | 完了しました。/0/1 | 完了しました。/0/1 | 合格 | <作業場所>\画面 (A&B)\shots |
+| G-gui | BAT のダブルクリック → WAR 指定 → 環境チェック → 解析開始 → 完了 → 画面を閉じる（場所: &lt;ツール>） | 完了しました。/0/1 | 完了しました。/0/1 | 合格 | <作業場所>\shots |
 | G-gui-policy | この PC の実行ポリシー（Restricted）のまま開ける。初期状態の Restricted なら、確認に Y と答えて開く | Y を押した | Y を押した | 合格 |  |
 | G-gui-measured | 画面から実コンパイルした結果に、実測値がある | 完全測定 | 完全測定 | 合格 |  |
 | G-gui-label | 参考測定であることを、画面のどのタブでも見える位置に表示する | 公開版で実測・EAP への適用は参考（JBoss EAP 製品では測定しない） | 公開版で実測・EAP への適用は参考（JBoss EAP 製品では測定しない） | 合格 |  |
-| G-gui-excel | 「Excel を開く」で報告書が開く | True | True | 合格 | JspAudit_container_20261228_235201.xlsx - Excel |
-| F-gui-cancel | 画面の「中止」で止まり、途中結果と未処理数を残す | 中止しました。ここまでの結果を出力しました。/1/True | 中止しました。ここまでの結果を出力しました。/1/True | 合格 | 未処理 24 件 |
+| G-gui-excel | 「Excel を開く」で報告書が開く | True | True | 合格 | JspAudit_container_20261229_035546.xlsx - Excel |
+| F-gui-cancel | 画面の「中止」で止まり、途中結果と未処理数を残す | 中止しました。ここまでの結果を出力しました。/1/True | 中止しました。ここまでの結果を出力しました。/1/True | 合格 | 未処理 27 件 |
 | F-gui-process | 中止した後に、起動した JVM を残さない | 0 | 0 | 合格 |  |
 | A-gui-untrusted | 信頼確認で「いいえ」なら、コンパイルせず棚卸しだけを行う | 完了しました。/False/1 | 完了しました。/False/1 | 合格 |  |
 
@@ -428,8 +438,8 @@
 | G-mono-サンプル sample_public-only.xlsx | 配色が白・黒・グレーだけで、マクロも外部リンクもない: サンプル sample_public-only.xlsx | /0 | /0 | 合格 |  |
 | G-excel-サンプル sample_public-only.xlsx | Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: サンプル sample_public-only.xlsx | OK | OK | 合格 | Excel 16.0 で開いた: sample_public-only.xlsx（9 シート） |
 | G-mono-コンパイルなし（棚卸しのみ） | 配色が白・黒・グレーだけで、マクロも外部リンクもない: コンパイルなし（棚卸しのみ） | /0 | /0 | 合格 |  |
-| G-excel-コンパイルなし（棚卸しのみ） | Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: コンパイルなし（棚卸しのみ） | OK | OK | 合格 | Excel 16.0 で開いた: JspAudit_main_20261228_235008.xlsx（9 シート） |
+| G-excel-コンパイルなし（棚卸しのみ） | Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: コンパイルなし（棚卸しのみ） | OK | OK | 合格 | Excel 16.0 で開いた: JspAudit_main_20261229_035108.xlsx（9 シート） |
 | G-mono-壊れた WAR | 配色が白・黒・グレーだけで、マクロも外部リンクもない: 壊れた WAR | /0 | /0 | 合格 |  |
-| G-excel-壊れた WAR | Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: 壊れた WAR | OK | OK | 合格 | Excel 16.0 で開いた: JspAudit_broken_20261228_235008.xlsx（9 シート） |
+| G-excel-壊れた WAR | Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: 壊れた WAR | OK | OK | 合格 | Excel 16.0 で開いた: JspAudit_broken_20261229_035113.xlsx（9 シート） |
 | G-mono-JSP がない WAR | 配色が白・黒・グレーだけで、マクロも外部リンクもない: JSP がない WAR | /0 | /0 | 合格 |  |
-| G-excel-JSP がない WAR | Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: JSP がない WAR | OK | OK | 合格 | Excel 16.0 で開いた: JspAudit_empty_20261228_235008.xlsx（9 シート） |
+| G-excel-JSP がない WAR | Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: JSP がない WAR | OK | OK | 合格 | Excel 16.0 で開いた: JspAudit_empty_20261229_035122.xlsx（9 シート） |

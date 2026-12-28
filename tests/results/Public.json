@@ -1,7 +1,7 @@
 {
     "group":  "Public",
-    "finishedAt":  "2026-12-28 23:50:29",
-    "seconds":  26.7,
+    "finishedAt":  "2026-12-29 03:50:52",
+    "seconds":  68.2,
     "passed":  73,
     "failed":  0,
     "skipped":  0,
@@ -12,7 +12,7 @@
                       "result":  "合格",
                       "expected":  "1",
                       "actual":  "1",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "A-class",
@@ -20,7 +20,7 @@
                       "result":  "合格",
                       "expected":  "True/True/True",
                       "actual":  "True/True/True",
-                      "evidence":  "<作業場所>\\Public\\work-public\\20261228-235010-e9aaf2\\lane_refNew\\scratch\\r1\\b2\\org\\apache\\jsp\\view\\a_jsp.class"
+                      "evidence":  "<作業場所>\\Public\\work-public\\20261229-035023-cfef20\\lane_refNew\\scratch\\r1\\b2\\org\\apache\\jsp\\view\\a_jsp.class"
                   },
                   {
                       "id":  "A-product-blank",
@@ -28,7 +28,7 @@
                       "result":  "合格",
                       "expected":  "0",
                       "actual":  "0",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "A-product-diff-blank",
@@ -36,15 +36,15 @@
                       "result":  "合格",
                       "expected":  "0",
                       "actual":  "0",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "A-engine",
-                      "title":  "同梱の Jastow / ECJ を読み込んだ（製品 JAR ではない）",
+                      "title":  "同梱の Jastow / ECJ（Base64 から復元した JAR）だけを読み込んだ（製品 JAR ではない）",
                       "result":  "合格",
-                      "expected":  "2.2.8.Final,2.2.10.Final/True",
-                      "actual":  "2.2.8.Final,2.2.10.Final/True",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "expected":  "2.2.8.Final,2.2.10.Final/0",
+                      "actual":  "2.2.8.Final,2.2.10.Final/0",
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "A-not-copied",
@@ -52,7 +52,7 @@
                       "result":  "合格",
                       "expected":  "True",
                       "actual":  "True",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "A-war-unchanged",
@@ -68,7 +68,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/legacy/sjis.jsp",
@@ -76,7 +76,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/view/a.jsp",
@@ -84,7 +84,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/admin/a.jsp",
@@ -92,7 +92,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/view/A.jsp",
@@ -100,7 +100,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/WEB-INF/jsp/hidden.jsp",
@@ -108,7 +108,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/doc/page.jspx",
@@ -116,7 +116,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/named/entry.page",
@@ -124,7 +124,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/extra/report.mapped",
@@ -132,7 +132,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/lib/from-jar.jsp",
@@ -140,7 +140,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/tag/jstl.jsp",
@@ -148,7 +148,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/tag/scripting-var.jsp",
@@ -156,7 +156,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/tag/tagfile.jsp",
@@ -164,7 +164,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/WEB-INF/tags/box.tag",
@@ -172,7 +172,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-/WEB-INF/tags/xml.tagx",
@@ -180,7 +180,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-WEB-INF/lib/test-tags.jar!/META-INF/tags/panel.tag",
@@ -188,7 +188,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-case",
@@ -196,7 +196,7 @@
                       "result":  "合格",
                       "expected":  "org.apache.jsp.view.a_jsp/org.apache.jsp.view.A_jsp/True",
                       "actual":  "org.apache.jsp.view.a_jsp/org.apache.jsp.view.A_jsp/True",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "C-big-source",
@@ -444,7 +444,7 @@
                       "result":  "合格",
                       "expected":  "/limit/new-over.jsp",
                       "actual":  "/limit/new-over.jsp",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\data\\result.json"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
                   },
                   {
                       "id":  "E-java-saved",
@@ -516,7 +516,7 @@
                       "result":  "合格",
                       "expected":  "63823/return",
                       "actual":  "63823/return",
-                      "evidence":  "<作業場所>\\Public\\work-public\\20261228-235010-e9aaf2\\lane_refNew\\scratch\\r1\\b1\\org\\apache\\jsp\\limit\\near_002d95_jsp.class"
+                      "evidence":  "<作業場所>\\Public\\work-public\\20261229-035023-cfef20\\lane_refNew\\scratch\\r1\\b1\\org\\apache\\jsp\\limit\\near_002d95_jsp.class"
                   },
                   {
                       "id":  "C-ties",
@@ -524,7 +524,7 @@
                       "result":  "合格",
                       "expected":  "t1,t2/1",
                       "actual":  "t1,t2/1",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\JspAudit_main_20261228_235010.xlsx"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\JspAudit_main_20261229_035023.xlsx"
                   },
                   {
                       "id":  "G-methods",
@@ -532,7 +532,7 @@
                       "result":  "合格",
                       "expected":  "727/1203160",
                       "actual":  "727/1203160",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\JspAudit_main_20261228_235010.xlsx"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\JspAudit_main_20261229_035023.xlsx"
                   },
                   {
                       "id":  "G-list",
@@ -540,7 +540,7 @@
                       "result":  "合格",
                       "expected":  "0",
                       "actual":  "0",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261228_235010\\JspAudit_main_20261228_235010.xlsx"
+                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\JspAudit_main_20261229_035023.xlsx"
                   },
                   {
                       "id":  "G-derived",

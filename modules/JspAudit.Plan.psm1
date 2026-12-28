@@ -220,6 +220,7 @@ function New-JspAuditPlan {
     }
     $catalog = $null
     if (Test-Path -LiteralPath $catalogFile) { $catalog = [IO.File]::ReadAllText($catalogFile, [Text.Encoding]::UTF8) | ConvertFrom-Json }
+    $profileOf = @{}
     foreach ($x in @(@('refOld', 'old', 'eap-8.1.0'), @('refNew', 'new', 'eap-8.1.9'))) {
         $l = New-Object JspAudit.Lane
         $l.Id = $x[0]; $l.Side = $x[1]; $l.Kind = [JspAudit.Lane]::Public
@@ -232,9 +233,7 @@ function New-JspAuditPlan {
         if (-not $prof) { $l.Status = '失敗'; $l.StatusReason = 'engine\public がない（ZIP の展開が不完全）'; & $check $l.Title '不可' $l.StatusReason 'ZIP をすべて展開し直す'; continue }
         $l.Basis = "公開版で実測・EAP への適用は参考。対応の根拠: $($prof.basis)"
         $l.BasisShort = '公開版で実測・EAP への適用は参考（根拠は 09_実行条件）'
-        $l.BootJar = Join-Path $root 'engine\public\boot\jboss-modules-2.1.6.Final.jar'
-        $l.ModuleRoots.Add((Join-Path $root "engine\public\$($x[2])\modules"))
-        $l.ModuleRoots.Add((Join-Path $root 'engine\public\common\modules'))
+        $profileOf[$l.Id] = $x[2]
     }
 
     # --- 設定と追加依存 ---
@@ -277,6 +276,26 @@ function New-JspAuditPlan {
         [void]$reasons.Add('Java がないため、コンパイルは行わない（棚卸しと既存 class の読取りだけ）')
         foreach ($l in $compile) { $l.Requested = $false; $l.Status = '未実行'; $l.StatusReason = 'JDK がないため未実行。JDK 21 を指定するか、既存 class を取り込む' }
         $compile = @()
+    }
+    if ($compile.Count) {
+        # 同梱の JAR は Base64 のテキストなので、使う前に作業フォルダーへ復元する
+        try {
+            $jars = [JspAudit.BundledJars]::Restore($root, $Request.WorkDir)
+            foreach ($l in $compile) {
+                $l.HelperDir = Join-Path $jars.Dir 'helper'
+                if (-not $profileOf.ContainsKey($l.Id)) { continue }
+                $l.BootJar = Join-Path $jars.Dir 'public\boot\jboss-modules-2.1.6.Final.jar'
+                $l.ModuleRoots.Add((Join-Path $jars.Dir "public\$($profileOf[$l.Id])\modules"))
+                $l.ModuleRoots.Add((Join-Path $jars.Dir 'public\common\modules'))
+            }
+            & $check '同梱の JAR' 'OK' "$($jars.Count) 個を Base64 から復元した（SHA-256 一致）: $($jars.Dir)" ''
+        } catch {
+            $why = "復元できない: $($_.Exception.GetBaseException().Message)"
+            & $check '同梱の JAR' '不可' $why 'ZIP をすべて展開し直す。直らなければ、作業フォルダーの空き容量と書込み権限を確認する'
+            [void]$reasons.Add('同梱の JAR を復元できないため、コンパイルは行わない（棚卸しと既存 class の読取りだけ）')
+            foreach ($l in $compile) { $l.Status = '失敗'; $l.StatusReason = "同梱の JAR を$why" }
+            $compile = @()
+        }
     }
     if ($compile.Count) {
         if ($Request.TrustWar) { & $check 'WAR の信頼確認' 'OK' '利用者が信頼できる WAR と確認した' '' }

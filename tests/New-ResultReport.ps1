@@ -30,7 +30,7 @@ foreach ($f in Get-ChildItem -LiteralPath $ResultDir -Filter *.json | Sort-Objec
     [void]$groups.Add((ConvertFrom-Json $text))
 }
 $titles = [ordered]@{
-    'Unit' = '単体: class の読取り、判定境界、診断の分類、比較（D・E）'; 'Public' = '公開版だけでの実コンパイル（A・C・D・E・G）'
+    'Unit' = '単体: class の読取り、判定境界、診断の分類、比較（D・E）、同梱 JAR の復元'; 'Public' = '公開版だけでの実コンパイル（A・C・D・E・G）'
     'Passive-NoJdk' = 'JDK なし・コンパイルを許可しない場合（A）'; 'Passive-Input' = '壊れた WAR、JSP なし、危険なパス、servlet-container の選択（C・F）'; 'Passive-Output' = '出力先・指定の誤り・同時実行・しきい値（F）'
     'Existing-Provenance' = '既存 class・ログの取込と出所の確認'; 'Existing-Damaged' = '欠け・破損・重複、WAR 内の事前コンパイル済み class（F）'; 'Existing-Mapping' = 'SMAP がない class の対応付け'
     'Trap-Stuck' = '応答しない JSP・JVM を落とす JSP（F）'; 'Trap-Cancel' = '中止と再実行（F）'
@@ -57,7 +57,9 @@ $os = Get-CimInstance Win32_OperatingSystem
 if ($JdkHome) { $rel = [IO.File]::ReadAllText((Join-Path $JdkHome 'release')); $q = { param($n) [regex]::Match($rel, "(?m)^$n=`"([^`"]*)`"").Groups[1].Value }; & $w "| JDK | $(& $q 'IMPLEMENTOR') $(& $q 'JAVA_RUNTIME_VERSION') |" }
 $excel = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue
 if ($excel) { & $w "| Excel | $($excel.VersionToReport)（$($excel.Platform)） |" }
-foreach ($h in @(@('EAP 8.1.0', $OldHome), @('EAP 8.1.9', $NewHome))) { if ($h[1]) { & $w "| $($h[0]) | $(([IO.File]::ReadAllText((Join-Path $h[1] 'version.txt'))).Trim()) |" } else { & $w "| $($h[0]) | なし（製品を使う試験は未実施） |" } }
+# 製品なしで一部の組だけをやり直したときは、前に製品で行った組の結果が残る。その回の結果ではないことを示す
+$none = if (@($groups | Where-Object { $_.group -match '^(Product|Live)' -and $_.passed }).Count) { '今回はなし（Product と Live の組は、下の表の実行日時に、製品がある環境で行った結果）' } else { 'なし（製品を使う試験は未実施）' }
+foreach ($h in @(@('EAP 8.1.0', $OldHome), @('EAP 8.1.9', $NewHome))) { if ($h[1]) { & $w "| $($h[0]) | $(([IO.File]::ReadAllText((Join-Path $h[1] 'version.txt'))).Trim()) |" } else { & $w "| $($h[0]) | $none |" } }
 & $w ''
 & $w '製品は、Red Hat の公開 Maven リポジトリから検証用に組み立てたものを使いました。配布物には含みません。'
 & $w ''

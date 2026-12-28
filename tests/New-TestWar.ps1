@@ -2,7 +2,7 @@
 .SYNOPSIS
     試験用の WAR を作る。何度実行しても同じ中身になる。
 .DESCRIPTION
-    JDK も EAP も使わない（タグのクラスは fixtures\test-classes.jar から取り出す）。
+    JDK も EAP も使わない（タグのクラスは fixtures\test-classes.jar.b64 から取り出す）。
       main.war      文字コード・取込・タグ・内部クラス・上限付近・各種エラーをまとめた WAR
       steps.war     反復出力を段階的に増やし、上限の手前から超過までを並べた WAR
       empty.war     JSP がない WAR
@@ -24,7 +24,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
-$fixtures = Join-Path $PSScriptRoot 'fixtures\test-classes.jar'
+$fixtures = [Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\test-classes.jar.b64')))
 $stamp = New-Object DateTimeOffset(2026, 1, 2, 3, 4, 6, [TimeSpan]::FromHours(9))
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [void][IO.Directory]::CreateDirectory($OutDir)
@@ -59,7 +59,7 @@ function Add-Text($Zip, [string]$Entry, [string]$Text, [switch]$Bom, [switch]$Cr
 }
 
 function Add-FixtureClasses($Zip, [string]$Prefix, [string]$Filter) {
-    $j = [IO.Compression.ZipFile]::OpenRead($fixtures)
+    $j = New-Object IO.Compression.ZipArchive((New-Object IO.MemoryStream(, $fixtures)))
     try {
         foreach ($e in $j.Entries) {
             if ($e.FullName -notlike $Filter -or $e.FullName -notlike '*.class') { continue }

@@ -15,7 +15,7 @@ WAR に入っている JSP を実際にコンパイルし、生成された各�
 | PowerShell / .NET | Windows PowerShell 5.1 と .NET Framework 4.7.2 以上（どちらも標準で入っています） |
 | JDK | コンパイルして測るときに必要。**JDK 21** を推奨（17 以上で動作。Red Hat build of OpenJDK、Eclipse Temurin など） |
 | Excel | 不要（結果を開くときだけ使います） |
-| 空き容量 | WAR の約 6 倍＋300 MB（作業用。終了時に消えます） |
+| 空き容量 | WAR の約 6 倍＋300 MB（作業用。復元した JAR の約 19 MB を除き、終了時に消えます） |
 
 管理者権限と、実行ポリシーの恒久的な変更は不要です。
 
@@ -210,6 +210,7 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -OldHom
 ## 10. 作業データと結果の保存・削除
 
 - 展開した WAR、生成 Java、class は `%LOCALAPPDATA%\JspAudit\work` に置き、終了時に消します。残したいときは「作業データを消さずに残す」を選びます。
+- 同梱の JAR は、Base64 のテキスト（`*.jar.b64`）で入っています。コンパイルするときに、作業フォルダーの `engine`（既定は `%LOCALAPPDATA%\JspAudit\work\engine`）へ JAR として復元し、SHA-256 を照合してから使います。次回も使うので残します。消しても、次の測定で作り直します。
 - 結果フォルダーは消しません。前の結果を上書きすることもありません。不要になったらフォルダーごと削除してください。
 - 報告書とログには、WAR 内のファイル名、コンパイラの診断、PC 上のパスが入ります。社外へ渡す前に確認してください。
 - ツールをやめるときは、展開したフォルダーと `%LOCALAPPDATA%\JspAudit` を削除します。レジストリやサービスは使っていません。
@@ -244,19 +245,26 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -OldHom
 | 制限付き言語モード | 同上（アプリケーション制御が働いている） |
 | 補助コードを読み込めない | ウイルス対策ソフトが `csc.exe` を止めていないか確認する |
 | エンジンを読み込めない | ZIP の展開が不完全。すべて展開し直す |
+| 同梱の JAR を復元できない | 表示されたファイルがないか、壊れている。ZIP をすべて展開し直す。直らなければ、作業フォルダーの空き容量と書込み権限を確認する |
 
 ## 14. 中身・試験・ビルド
 
 | フォルダー | 内容 |
 |---|---|
 | `modules` `src\cs` | 画面、計画、WAR 解析、class 読取り、比較、Excel 出力（PowerShell と C# のソース。起動時にコンパイル） |
-| `src\java` `engine\helper` | Jastow と ECJ を呼び出すヘルパーのソースと JAR |
-| `engine\public` | 公開版の Jastow・ECJ と依存ライブラリ（[一覧とライセンス](engine/licenses/THIRD-PARTY.md)） |
-| `samples` | 試験用 WAR を実測した報告書の例 |
+| `src\java` `engine\helper` | Jastow と ECJ を呼び出すヘルパーのソースと JAR（Base64） |
+| `engine\public` | 公開版の Jastow・ECJ と依存ライブラリ（Base64。[一覧とライセンス](engine/licenses/THIRD-PARTY.md)） |
+| `samples` | 試験用 WAR を実測した報告書の例（Base64） |
 | `tests` | 試験データの生成器、試験、結果（[RESULTS.md](tests/results/RESULTS.md)） |
-| `build` | 依存の取得・検証と、配布 ZIP の作成（[手順](docs/BUILD.md)） |
+| `build` | 依存の取得・検証、Base64 との変換、配布 ZIP の作成（[手順](docs/BUILD.md)） |
 
 EAP の製品ファイルは含みません。
+
+JAR や Excel などのバイナリは、すべて Base64 のテキスト（`*.b64`）にして入れています。測定に使う JAR はツールが自動で復元するので、操作は要りません。`samples` の報告書を見るときは、次のコマンドで Excel ファイルに戻します（`-OutDir` は出力先。スクリプトの実行が無効な PC では `-ExecutionPolicy RemoteSigned` を付けます）。
+
+```
+powershell.exe -NoProfile -File build\Convert-Base64.ps1 samples\*.b64 -OutDir C:\work
+```
 
 `samples` の報告書は、値は測定結果のままで、パスの表記だけを置き換えています。
 

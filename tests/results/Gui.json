@@ -1,18 +1,18 @@
 {
     "group":  "Gui",
-    "finishedAt":  "2026-12-28 23:52:50",
-    "seconds":  62.8,
+    "finishedAt":  "2026-12-29 03:56:29",
+    "seconds":  58.3,
     "passed":  8,
     "failed":  0,
     "skipped":  0,
     "cases":  [
                   {
                       "id":  "G-gui",
-                      "title":  "BAT のダブルクリック → WAR 指定 → 環境チェック → 解析開始 → 完了 → 画面を閉じる（場所: <作業場所>\\配布 確認 (A\u0026B)\\JspAudit_v1.0.0）",
+                      "title":  "BAT のダブルクリック → WAR 指定 → 環境チェック → 解析開始 → 完了 → 画面を閉じる（場所: <ツール>）",
                       "result":  "合格",
                       "expected":  "完了しました。/0/1",
                       "actual":  "完了しました。/0/1",
-                      "evidence":  "<作業場所>\\画面 (A\u0026B)\\shots"
+                      "evidence":  "<作業場所>\\shots"
                   },
                   {
                       "id":  "G-gui-policy",
@@ -44,7 +44,7 @@
                       "result":  "合格",
                       "expected":  "True",
                       "actual":  "True",
-                      "evidence":  "JspAudit_container_20261228_235201.xlsx - Excel"
+                      "evidence":  "JspAudit_container_20261229_035546.xlsx - Excel"
                   },
                   {
                       "id":  "F-gui-cancel",
@@ -52,7 +52,7 @@
                       "result":  "合格",
                       "expected":  "中止しました。ここまでの結果を出力しました。/1/True",
                       "actual":  "中止しました。ここまでの結果を出力しました。/1/True",
-                      "evidence":  "未処理 24 件"
+                      "evidence":  "未処理 27 件"
                   },
                   {
                       "id":  "F-gui-process",

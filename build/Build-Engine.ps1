@@ -4,6 +4,7 @@
 .DESCRIPTION
     dependencies.json に書かれた座標の JAR を Maven Central から取得し、SHA-256 を照合してから
     JBoss Modules 形式のフォルダーへ配置する。ヘルパーは src\java のソースからビルドする。
+    JAR はどれも Base64 のテキスト（*.jar.b64）にして置き、復元したときの SHA-256 を engine\jars.sha256 に書く。
     取得済みの JAR は build\cache に残るので、2 回目以降はネットワークなしでも実行できる。
     利用者がこのスクリプトを実行する必要はない（配布 ZIP には組立て済みの engine が入っている）。
 .EXAMPLE
@@ -26,6 +27,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root = Split-Path -Parent $PSScriptRoot
 $cache = Join-Path $PSScriptRoot 'cache'
 $engine = Join-Path $root 'engine'
+$convert = Join-Path $PSScriptRoot 'Convert-Base64.ps1'
 $lock = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'dependencies.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 # 成果物の JAR を再現可能にするため、エントリの時刻を固定する
 $jarDate = '2026-01-01T00:00:00Z'
@@ -99,7 +101,7 @@ function Build-Public {
             [void]$groups[$key].Add($name)
         }
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
-        Copy-Item -LiteralPath $file -Destination $dir -Force
+        [void](& $convert $file -OutDir $dir)
         [void]$list.Add([pscustomobject][ordered]@{
             profile = $a.profile; module = $a.module; file = $name
             coordinate = ('{0}:{1}:{2}' -f $a.groupId, $a.artifactId, $a.version)
@@ -132,7 +134,7 @@ function Build-Public {
     $md = New-Object System.Text.StringBuilder
     [void]$md.AppendLine('# 同梱している第三者ソフトウェア')
     [void]$md.AppendLine()
-    [void]$md.AppendLine('公開版エンジンの JAR は、すべて Maven Central（' + $lock.repository + '）から取得した無改変のファイルです。JBoss EAP の製品バイナリは含みません。')
+    [void]$md.AppendLine('公開版エンジンの JAR は、すべて Maven Central（' + $lock.repository + '）から取得した無改変のファイルです。Base64 のテキスト（`*.jar.b64`）にして収めてあり、復元すると下の表の SHA-256 と一致します。JBoss EAP の製品バイナリは含みません。')
     [void]$md.AppendLine()
     [void]$md.AppendLine('| 構成 | Maven 座標 | 用途 | ライセンス | SHA-256 |')
     [void]$md.AppendLine('|---|---|---|---|---|')
@@ -161,14 +163,26 @@ function Build-Helper {
         $classes = Join-Path $work $part
         New-Item -ItemType Directory -Force -Path $classes | Out-Null
         Invoke-Tool $javac (@('--release', '17', '-encoding', 'UTF-8', '-Xlint:all,-options,-processing,-classfile,-deprecation', '-g', '-cp', $cp, '-d', $classes) + $src)
-        $target = Join-Path $out "jspaudit-$part.jar"
-        if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
+        $target = Join-Path $work "jspaudit-$part.jar"
         Invoke-Tool $jar @('--create', '--file', $target, "--date=$jarDate", '-C', $classes, '.')
+        [void](& $convert $target -OutDir $out)
     }
     Remove-Item -LiteralPath $work -Recurse -Force
     Write-Host "ヘルパー: $out に 3 個の JAR を作成しました"
 }
 
+function Write-JarList {
+    # ツールは、復元した JAR をこの一覧と照合する。1 行は「SHA-256、空白 2 つ、engine からの相対パス」
+    $list = New-Object 'System.Collections.Generic.SortedDictionary[string,string]' ([StringComparer]::Ordinal)
+    foreach ($f in Get-ChildItem -LiteralPath $engine -Recurse -File -Filter *.jar.b64) {
+        $bytes = [Convert]::FromBase64String([System.IO.File]::ReadAllText($f.FullName))
+        $list[$f.FullName.Substring($engine.Length + 1).Replace('\', '/') -replace '\.b64$', ''] = (Get-FileHash -InputStream (New-Object System.IO.MemoryStream(, $bytes)) -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    Write-Utf8 (Join-Path $engine 'jars.sha256') ((@($list.Keys | ForEach-Object { "$($list[$_])  $_" }) -join "`r`n") + "`r`n")
+    Write-Host ("照合用の一覧: JAR {0} 個を engine\jars.sha256 に書きました" -f $list.Count)
+}
+
 New-Item -ItemType Directory -Force -Path $cache | Out-Null
 if (-not $HelperOnly) { Build-Public }
 Build-Helper
+Write-JarList

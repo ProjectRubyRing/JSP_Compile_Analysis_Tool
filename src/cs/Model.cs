@@ -283,6 +283,8 @@ namespace JspAudit
         public TimeSpan Elapsed;
         public string JavaExe;
         public string BootJar;
+        /// <summary>復元したヘルパー JAR（jspaudit-*.jar）のあるフォルダー。</summary>
+        public string HelperDir;
         public List<string> ModuleRoots = new List<string>();
         public List<string> ExtraJars = new List<string>();
         public List<string> ExtraModules = new List<string>();

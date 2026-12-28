@@ -110,6 +110,21 @@ function Get-Unit($Data, [string]$Lane, [string]$Key) {
 
 function Get-Lane($Data, [string]$Lane) { foreach ($l in $Data.lanes) { if ($l.id -eq $Lane) { return $l } } }
 
+function Get-ForeignJar($Data, [string]$ToolRoot, [string]$WorkDir) {
+    <# 公開版が読み込んだ JAR のうち、同梱の Base64 から作業フォルダーへ復元したもの（場所と SHA-256 が一覧と一致）ではないものを返す #>
+    $list = @{}
+    foreach ($l in [IO.File]::ReadAllLines((Join-Path $ToolRoot 'engine\jars.sha256'))) { $h, $p = $l -split '  ', 2; $list[$p.Replace('/', '\')] = $h }
+    $base = (Join-Path $WorkDir 'engine') + '\'
+    foreach ($l in 'refOld', 'refNew') {
+        foreach ($c in (Get-Lane $Data $l).engine.classes) {
+            if (-not $c.ContainsKey('jar')) { continue }
+            # engine\<中身から決まる名前>\ より下が、一覧の相対パスになる
+            $rel = if ($c.jar.StartsWith($base, 'OrdinalIgnoreCase')) { ($c.jar.Substring($base.Length) -split '\\', 2)[1] } else { '' }
+            if ($list[$rel] -ne $c.sha256) { $c.jar }
+        }
+    }
+}
+
 function Read-Xlsx([string]$Path) {
     <# ツールとは別の読取り方（System.Xml と ZipArchive）でセルを取り出す。戻り値: シート名 → (セル番地 → @(型, 値, 書式番号)) #>
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem

@@ -2,6 +2,8 @@
 
 配布 ZIP には組立て済みの一式が入っています。ここに書く作業は、ソースを変えたときや、依存を入れ替えるときだけ必要です。
 
+リポジトリと配布 ZIP には、バイナリを入れません。JAR と Excel は Base64 のテキスト（`*.b64`）にします（「4. バイナリと Base64 を変換する」）。
+
 ## 必要なもの
 
 - Windows 11 x64、Windows PowerShell 5.1
@@ -19,8 +21,9 @@ powershell.exe -NoProfile -File build\Build-Engine.ps1 -JdkHome "C:\Program File
 ```
 
 1. `build\dependencies.json` に書かれた座標の JAR を取得し、**SHA-256 を照合**します。一致しなければ止まります。
-2. JBoss Modules 形式で `engine\public` に配置し、`engine\licenses` に一覧とライセンス本文を書き出します。
-3. `src\java` をコンパイルして `engine\helper\*.jar` を作ります。JAR 内の時刻は固定なので、同じ JDK なら同じ中身になります。
+2. Base64 のテキスト（`*.jar.b64`）にして、JBoss Modules 形式で `engine\public` に配置し、`engine\licenses` に一覧とライセンス本文を書き出します。
+3. `src\java` をコンパイルして `engine\helper\*.jar.b64` を作ります。JAR 内の時刻は固定なので、同じ JDK なら同じ中身になります。
+4. すべての JAR の SHA-256 を `engine\jars.sha256` に書きます。ツールは、作業フォルダーへ復元した JAR をこの一覧と照合してから使います（`src\cs\BundledJars.cs`）。
 
 | オプション | 内容 |
 |---|---|
@@ -39,7 +42,7 @@ powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome <JDK 21> -OldHome <
 - 画面の試験は `-Group Gui`、配布 ZIP の試験は `-Group Zip` を付けて実行します。画面の試験には対話できるデスクトップが必要で、実行中は実際に画面と Excel が開きます。
 - 稼働中の検証用 EAP が生成した class と照合するときは `tests\Compare-LiveServer.ps1` を使います。
 
-試験用のタグクラス（`tests\fixtures\test-classes.jar`）を変えたときは、`tests\Build-Fixtures.ps1` で作り直します。
+試験用のタグクラス（`tests\fixtures\test-classes.jar.b64`）を変えたときは、`tests\Build-Fixtures.ps1` で作り直します。
 
 ## 3. 配布 ZIP を作る
 
@@ -50,7 +53,8 @@ powershell.exe -NoProfile -File build\New-DistZip.ps1
 次を確かめてから `dist\JspAudit_v<版>.zip` を作ります。1 つでも満たさなければ作りません。
 
 - `ps1`／`psm1` が UTF-8（BOM 付き）と CRLF、`bat` が ASCII と CRLF である
-- `engine\public` の JAR が `dependencies.json` の SHA-256 と一致する
+- バイナリファイルが混ざっていない
+- 復元した JAR が `engine\jars.sha256` と一致し、`engine\public` のものは `dependencies.json` の SHA-256 とも一致する
 - 製品の JAR（`-redhat-` が付く版）が混ざっていない
 - 必要なファイルがそろっている
 
@@ -59,3 +63,14 @@ ZIP の中の `FILES.sha256` は、各ファイルの SHA-256 の一覧です。
 サンプルの報告書は `build\New-Sample.ps1` で作り直せます。値は試験用 WAR の測定結果のままで、パスの表記だけを置き換えます。
 
 版を変えるときは、`modules\JspAudit.Core.psm1` の `$script:Version` を直します。
+
+## 4. バイナリと Base64 を変換する
+
+上のスクリプトは自動で変換します。手で変換するときは、次のコマンドを使います。`*.b64` を渡すと元のファイルに戻し、それ以外を渡すと `*.b64` を作ります。
+
+```
+powershell.exe -NoProfile -File build\Convert-Base64.ps1 samples\*.b64 -OutDir C:\work
+powershell.exe -NoProfile -File build\Convert-Base64.ps1 C:\work\new.jar -OutDir engine\helper
+```
+
+中身は 76 文字ごとに改行した普通の Base64 なので、ほかのツールでも復元できます。`*.jar` や `*.xlsx` などは `.gitignore` に入れてあり、誤って登録されません。

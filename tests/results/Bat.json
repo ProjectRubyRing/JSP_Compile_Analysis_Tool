@@ -1,8 +1,8 @@
 {
     "group":  "Bat",
-    "finishedAt":  "2026-12-28 23:47:55",
-    "seconds":  60.4,
-    "passed":  8,
+    "finishedAt":  "2026-12-29 03:51:36",
+    "seconds":  101.2,
+    "passed":  9,
     "failed":  0,
     "skipped":  0,
     "cases":  [
@@ -12,7 +12,7 @@
                       "result":  "合格",
                       "expected":  "0/True",
                       "actual":  "0/True",
-                      "evidence":  "<作業場所>\\Bat\\試験 用 (A\u0026B) 100%\\出力 (結果\u0026記録)\\JspAudit_container_20261228_234711\\JspAudit_container_20261228_234711.xlsx"
+                      "evidence":  "<作業場所>\\Bat\\試験 用 (A\u0026B) 100%\\出力 (結果\u0026記録)\\JspAudit_container_20261229_035016\\JspAudit_container_20261229_035016.xlsx"
                   },
                   {
                       "id":  "G-bat-exit",
@@ -21,6 +21,14 @@
                       "expected":  "4",
                       "actual":  "4",
                       "evidence":  ""
+                  },
+                  {
+                      "id":  "G-jar-broken",
+                      "title":  "同梱の JAR のテキストが途中で切れているとき、使わずに理由と対処を示し、棚卸しだけの報告書を出して 1 を返す",
+                      "result":  "合格",
+                      "expected":  "1/True/True",
+                      "actual":  "1/True/True",
+                      "evidence":  "復元できない: Base64 として読めない（ファイルが壊れている）: <作業場所>\\Bat\\試験 用 (A\u0026B) 100%\\engine\\helper\\jspaudit-boot.jar.b64"
                   },
                   {
                       "id":  "G-policy-ask",

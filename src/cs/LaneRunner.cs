@@ -129,7 +129,7 @@ namespace JspAudit
             using (StreamWriter w = new StreamWriter(job, false, new UTF8Encoding(false)))
             {
                 w.NewLine = "\n";
-                WriteCommon(w, run.ToolRoot, lane);
+                WriteCommon(w, lane);
                 Put(w, "scratch", scratch);
                 Put(w, "inputRoot", run.War.InputRoot);
                 Put(w, "resources", run.ResourceList);
@@ -151,7 +151,7 @@ namespace JspAudit
             JvmProcess j2 = new JvmProcess();
             j2.JavaExe = lane.JavaExe;
             j2.WorkDir = dir;
-            j2.BootJar = Path.Combine(run.ToolRoot, @"engine\helper\jspaudit-boot.jar");
+            j2.BootJar = Path.Combine(lane.HelperDir, "jspaudit-boot.jar");
             j2.JobFile = job;
             j2.HeapMb = run.Options.HeapMb;
             j2.ShortLived = units.Count <= 200;
@@ -175,11 +175,11 @@ namespace JspAudit
             return false;
         }
 
-        public static void WriteCommon(TextWriter w, string toolRoot, Lane lane)
+        public static void WriteCommon(TextWriter w, Lane lane)
         {
             Put(w, "bootJar", lane.BootJar);
-            Put(w, "launchJar", Path.Combine(toolRoot, @"engine\helper\jspaudit-launch.jar"));
-            Put(w, "engineJar", Path.Combine(toolRoot, @"engine\helper\jspaudit-engine.jar"));
+            Put(w, "launchJar", Path.Combine(lane.HelperDir, "jspaudit-launch.jar"));
+            Put(w, "engineJar", Path.Combine(lane.HelperDir, "jspaudit-engine.jar"));
             foreach (string r in lane.ModuleRoots) { Put(w, "moduleRoot", r); }
         }
 

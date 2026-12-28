@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    試験用 WAR を実際に測定し、報告書のサンプルを samples に作る。
+    試験用 WAR を実際に測定し、報告書のサンプルを samples に作る（Base64 のテキスト）。
 .DESCRIPTION
     値は測定結果のまま。作業フォルダーや EAP_HOME など、この PC に固有のパスの表記だけを置き換える。
 .EXAMPLE
@@ -29,7 +29,7 @@ $order = @($map.Keys | Sort-Object Length -Descending)
 foreach ($n in $jobs.Keys) {
     $r = Wait-Audit $jobs[$n]
     if ($r.Exit -notin 0, 1) { throw "測定に失敗した: $($r.Text)" }
-    $out = Join-Path $root "samples\$n"
+    $out = Join-Path $WorkRoot $n
     Copy-Item -LiteralPath $r.Info.excel -Destination $out -Force
     $z = [IO.Compression.ZipFile]::Open($out, 'Update')
     try {
@@ -44,6 +44,6 @@ foreach ($n in $jobs.Keys) {
     } finally { $z.Dispose() }
     $left = @((Read-Xlsx $out).Values | ForEach-Object { $_.Values } | Where-Object { $_[0] -eq 's' -and $_[1] -like "*$env:USERNAME*" }).Count
     if ($left) { throw "この PC に固有のパスが残っている: $n（$left セル）" }
-    '{0}（{1:N0} bytes）' -f $out, (Get-Item -LiteralPath $out).Length
+    '{0}（元の Excel は {1:N0} bytes）' -f (& (Join-Path $PSScriptRoot 'Convert-Base64.ps1') $out -OutDir (Join-Path $root 'samples')), (Get-Item -LiteralPath $out).Length
 }
 Remove-Item -LiteralPath ('\\?\' + $WorkRoot) -Recurse -Force -ErrorAction SilentlyContinue

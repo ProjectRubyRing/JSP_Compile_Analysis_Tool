@@ -27,7 +27,7 @@ $cls = $a.classes[0].file
 Add-Case 'A-class' '生成 class が実在し、code_length が得られる' 'True/True/True' "$(Test-Path -LiteralPath $cls)/$($a.jspService -gt 0)/$($a.mainBytes -eq (Get-Item -LiteralPath $cls).Length)" $cls
 Add-Case 'A-product-blank' '製品 2 版には値を転記しない（全ページ未測定・値なし）' 0 (@(foreach ($l in 'old', 'new') { foreach ($u in (Get-Lane $d $l).units) { if ($null -ne $u.max -or $u.state -ne '未測定' -and $u.state -ne '対象外') { $u.key } } }).Count) $ev
 Add-Case 'A-product-diff-blank' '製品どうしの差分はすべて空欄' 0 (@($d.comparisons | Where-Object { $null -ne $_.diffMax -or $_.comparable }).Count) $ev
-Add-Case 'A-engine' '同梱の Jastow / ECJ を読み込んだ（製品 JAR ではない）' '2.2.8.Final,2.2.10.Final/True' ("$((Get-Lane $d 'refOld').engine.jastowVersion),$((Get-Lane $d 'refNew').engine.jastowVersion)/" + (@(foreach ($l in 'refOld', 'refNew') { foreach ($c in (Get-Lane $d $l).engine.classes) { if ($c.ContainsKey('jar') -and $c.role -ne 'app-view') { $c.jar.StartsWith((Join-Path $ToolRoot 'engine'), 'OrdinalIgnoreCase') } } }) -notcontains $false)) $ev
+Add-Case 'A-engine' '同梱の Jastow / ECJ（Base64 から復元した JAR）だけを読み込んだ（製品 JAR ではない）' '2.2.8.Final,2.2.10.Final/0' "$((Get-Lane $d 'refOld').engine.jastowVersion),$((Get-Lane $d 'refNew').engine.jastowVersion)/$(@(Get-ForeignJar $d $ToolRoot (Join-Path $WorkRoot 'work-public')).Count)" $ev
 Add-Case 'A-not-copied' '2 構成は別々に実測（同じ結果の複写ではない）' $true ((Get-Unit $d 'refOld' '/limit/jump.jsp').max -ne (Get-Unit $d 'refNew' '/limit/jump.jsp').max) $ev
 Add-Case 'A-war-unchanged' '原本の WAR を変更しない' $hash (Get-FileHash -LiteralPath $war).Hash
 

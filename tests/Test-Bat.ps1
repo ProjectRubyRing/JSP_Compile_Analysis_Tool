@@ -40,6 +40,15 @@ Add-Case 'G-bat-path' '日本語・空白・括弧・&・% を含む場所の BA
 $r = Start-Bat $bat "-Cli -War `"$(Join-Path $dir 'なし.war')`" -OutDir `"$out`"" 'RemoteSigned' ''
 Add-Case 'G-bat-exit' 'BAT が PowerShell 側の終了コード（4: 指定の誤り）を返す' 4 $r.Exit
 
+# --- 同梱の JAR（Base64）が壊れている場合 ---
+$b64 = Join-Path $dir 'engine\helper\jspaudit-boot.jar.b64'; $good = [IO.File]::ReadAllText($b64)
+[IO.File]::WriteAllText($b64, $good.Substring(0, 2000))
+$r = Start-Bat $bat "-Cli -PassThruJson -War `"$war`" -OutDir `"$out`" -WorkDir `"$(Join-Path $WorkRoot 'work-broken')`" -Java `"$JdkHome`" -TrustWar" 'RemoteSigned' ''
+[IO.File]::WriteAllText($b64, $good)
+$m = [regex]::Match($r.Text, 'JSPAUDIT-RESULT (\{.*\})')
+$info = if ($m.Success) { ConvertFrom-Json $m.Groups[1].Value } else { $null }
+Add-Case 'G-jar-broken' '同梱の JAR のテキストが途中で切れているとき、使わずに理由と対処を示し、棚卸しだけの報告書を出して 1 を返す' '1/True/True' "$($r.Exit)/$($r.Text -like '*同梱の JAR: 復元できない: *jspaudit-boot.jar.b64*ZIP をすべて展開し直す*')/$($null -ne $info -and (Test-Path -LiteralPath $info.excel))" (([regex]::Match($r.Text, '復元できない: .*')).Value.Trim())
+
 # --- 実行ポリシー ---
 $r = Start-Bat $bat '' 'Restricted' 'N'
 Add-Case 'G-policy-ask' '実行ポリシーが Restricted（Windows の初期状態）のとき、日本語で説明して確認する。N なら何もしない' 'True/False/5' "$($r.Text -like '*今回の起動に限って、スクリプトの実行を許可して画面を開きますか*')/$($r.Text -like '*about_Execution_Policies*')/$($r.Exit)"

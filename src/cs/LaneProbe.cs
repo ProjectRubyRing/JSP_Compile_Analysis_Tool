@@ -49,14 +49,14 @@ namespace JspAudit
                 using (StreamWriter w = new StreamWriter(job, false, new UTF8Encoding(false)))
                 {
                     w.NewLine = "\n";
-                    LaneRunner.WriteCommon(w, toolRoot, Lane);
+                    LaneRunner.WriteCommon(w, Lane);
                     foreach (string d in LaneRunner.Dependencies(toolRoot, Lane, null)) { LaneRunner.Put(w, "dep", d); }
                     LaneRunner.Put(w, "probe", "true");
                 }
                 JvmProcess j = new JvmProcess();
                 j.JavaExe = Lane.JavaExe;
                 j.WorkDir = dir;
-                j.BootJar = Path.Combine(toolRoot, @"engine\helper\jspaudit-boot.jar");
+                j.BootJar = Path.Combine(Lane.HelperDir, "jspaudit-boot.jar");
                 j.JobFile = job;
                 j.HeapMb = 256;
                 j.ShortLived = true;

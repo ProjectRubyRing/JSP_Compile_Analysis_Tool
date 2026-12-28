@@ -1,6 +1,6 @@
 # 同梱している第三者ソフトウェア
 
-公開版エンジンの JAR は、すべて Maven Central（https://repo1.maven.org/maven2/）から取得した無改変のファイルです。JBoss EAP の製品バイナリは含みません。
+公開版エンジンの JAR は、すべて Maven Central（https://repo1.maven.org/maven2/）から取得した無改変のファイルです。Base64 のテキスト（`*.jar.b64`）にして収めてあり、復元すると下の表の SHA-256 と一致します。JBoss EAP の製品バイナリは含みません。
 
 | 構成 | Maven 座標 | 用途 | ライセンス | SHA-256 |
 |---|---|---|---|---|

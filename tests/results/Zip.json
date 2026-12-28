@@ -1,8 +1,8 @@
 {
     "group":  "Zip",
-    "finishedAt":  "2026-12-28 23:51:44",
-    "seconds":  21,
-    "passed":  7,
+    "finishedAt":  "2026-12-29 04:00:22",
+    "seconds":  21.5,
+    "passed":  8,
     "failed":  0,
     "skipped":  0,
     "cases":  [
@@ -10,9 +10,17 @@
                       "id":  "A-zip-extract",
                       "title":  "エクスプローラーの機能で、日本語・空白・括弧・\u0026 を含む場所へ全ファイルを展開でき、SHA-256 が一覧と一致する",
                       "result":  "合格",
-                      "expected":  "159/0",
-                      "actual":  "159/0",
+                      "expected":  "164/0",
+                      "actual":  "164/0",
                       "evidence":  "<作業場所>\\配布 確認 (A\u0026B)\\JspAudit_v1.0.0"
+                  },
+                  {
+                      "id":  "A-zip-text",
+                      "title":  "JAR や Excel などのバイナリを含まず、すべてテキスト",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  "Base64 にした JAR は 27 個 "
                   },
                   {
                       "id":  "A-zip-clean",
@@ -28,11 +36,11 @@
                       "result":  "合格",
                       "expected":  "1/完全測定/True",
                       "actual":  "1/完全測定/True",
-                      "evidence":  "M=63823、<作業場所>\\出力 (結果\u0026記録)\\JspAudit_main_20261228_235135\\JspAudit_main_20261228_235135.xlsx"
+                      "evidence":  "M=63823、<作業場所>\\出力 (結果\u0026記録)\\JspAudit_main_20261229_040012\\JspAudit_main_20261229_040012.xlsx"
                   },
                   {
                       "id":  "A-zip-offline",
-                      "title":  "実行中、ツールのプロセス（5 個）は TCP 接続を開かない（84 回採取）",
+                      "title":  "実行中、ツールのプロセス（5 個）は TCP 接続を開かない（90 回採取）",
                       "result":  "合格",
                       "expected":  "0",
                       "actual":  "0",
@@ -40,7 +48,7 @@
                   },
                   {
                       "id":  "A-zip-jars",
-                      "title":  "読み込んだ JAR は、すべて展開した場所のもの",
+                      "title":  "読み込んだ JAR は、すべて ZIP の Base64 から作業フォルダーへ復元したもの（日本語・空白・括弧・\u0026・% を含む場所）",
                       "result":  "合格",
                       "expected":  "0",
                       "actual":  "0",
@@ -50,8 +58,8 @@
                       "id":  "A-zip-readonly",
                       "title":  "実行しても、展開したファイルは変わらず、増えない",
                       "result":  "合格",
-                      "expected":  "159/0",
-                      "actual":  "159/0",
+                      "expected":  "164/0",
+                      "actual":  "164/0",
                       "evidence":  ""
                   },
                   {

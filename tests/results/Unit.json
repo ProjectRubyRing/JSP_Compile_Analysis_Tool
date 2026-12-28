@@ -1,8 +1,8 @@
 {
     "group":  "Unit",
-    "finishedAt":  "2026-12-28 23:50:03",
-    "seconds":  1,
-    "passed":  82,
+    "finishedAt":  "2026-12-29 03:59:57",
+    "seconds":  2.8,
+    "passed":  90,
     "failed":  0,
     "skipped":  0,
     "cases":  [
@@ -661,6 +661,70 @@
                       "expected":  "false/17/${x:true}/False",
                       "actual":  "false/17/${x:true}/False",
                       "evidence":  ""
+                  },
+                  {
+                      "id":  "U-jar-restore",
+                      "title":  "同梱の JAR を Base64 から復元すると、公開版の 23 個すべてが dependencies.json（Maven Central の配布物）の SHA-256 と一致する",
+                      "result":  "合格",
+                      "expected":  "26/26/23/0",
+                      "actual":  "26/26/23/0",
+                      "evidence":  "%TEMP%\\jspaudit-unit-37d178735ab04c3ca08b46bb11e2c01c\\作業 (A\u0026B) 100%\\engine\\7b56fe8728728758"
+                  },
+                  {
+                      "id":  "U-jar-parallel",
+                      "title":  "同時に 3 つ復元しても、1 か所にそろい、書きかけのファイルを残さない",
+                      "result":  "合格",
+                      "expected":  "1/0",
+                      "actual":  "1/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "U-jar-module",
+                      "title":  "module.xml（21 個）も復元先に置き、それが指す JAR は、すべて同じフォルダーにある",
+                      "result":  "合格",
+                      "expected":  "21/0",
+                      "actual":  "21/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "U-b64-roundtrip",
+                      "title":  "変換スクリプトで Base64 にして戻すと、元と同じになる。Base64 は 76 文字ごとに改行する",
+                      "result":  "合格",
+                      "expected":  "110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b/76",
+                      "actual":  "110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b/76",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "U-jar-reuse",
+                      "title":  "復元済みで正しい JAR は、作り直さない",
+                      "result":  "合格",
+                      "expected":  "01/01/2020 00:00:00",
+                      "actual":  "01/01/2020 00:00:00",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "U-jar-repair",
+                      "title":  "復元済みの JAR が壊れていれば、使わずに作り直す",
+                      "result":  "合格",
+                      "expected":  "110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b",
+                      "actual":  "110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "U-jar-version",
+                      "title":  "中身が違う版のツールは、別の場所へ復元する（互いに上書きしない）",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "U-jar-broken",
+                      "title":  "同梱のテキストが壊れている・ないときは、ファイル名を示して止まり、JAR を作らない",
+                      "result":  "合格",
+                      "expected":  "True/True/True/0",
+                      "actual":  "True/True/True/0",
+                      "evidence":  "SHA-256 が engine\\jars.sha256 と一致しない（ファイルが壊れているか、別の版が混ざっている）: %TEMP%\\jspaudit-unit-37d178735ab04c3ca08b46bb11e2c01c\\mini\\engine\\public\\m\\main\\a.jar.b64 / Base64 として読めない（ファイルが壊れている）: %TEMP%\\jspaudit-unit-37d178735ab04c3ca08b46bb11e2c01c\\mini\\engine\\public\\m\\main\\a.jar.b64 / ファイル \u0027%TEMP%\\jspaudit-unit-37d178735ab04c3ca08b46bb11e2c01c\\mini\\engine\\public\\m\\main\\a.jar.b64\u0027 が見つかりませんでした。"
                   }
               ]
 }
