@@ -1,0 +1,66 @@
+{
+    "group":  "Zip",
+    "finishedAt":  "2026-12-28 23:51:44",
+    "seconds":  21,
+    "passed":  7,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "A-zip-extract",
+                      "title":  "エクスプローラーの機能で、日本語・空白・括弧・\u0026 を含む場所へ全ファイルを展開でき、SHA-256 が一覧と一致する",
+                      "result":  "合格",
+                      "expected":  "159/0",
+                      "actual":  "159/0",
+                      "evidence":  "<作業場所>\\配布 確認 (A\u0026B)\\JspAudit_v1.0.0"
+                  },
+                  {
+                      "id":  "A-zip-clean",
+                      "title":  "製品の JAR・取得キャッシュ・作業データ・WAR を含まない",
+                      "result":  "合格",
+                      "expected":  "0/False/0",
+                      "actual":  "0/False/0",
+                      "evidence":  "27 個の JAR"
+                  },
+                  {
+                      "id":  "A-zip-compile",
+                      "title":  "配布 ZIP と JDK だけで、JSP の実コンパイルと計測に成功する",
+                      "result":  "合格",
+                      "expected":  "1/完全測定/True",
+                      "actual":  "1/完全測定/True",
+                      "evidence":  "M=63823、<作業場所>\\出力 (結果\u0026記録)\\JspAudit_main_20261228_235135\\JspAudit_main_20261228_235135.xlsx"
+                  },
+                  {
+                      "id":  "A-zip-offline",
+                      "title":  "実行中、ツールのプロセス（5 個）は TCP 接続を開かない（84 回採取）",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-zip-jars",
+                      "title":  "読み込んだ JAR は、すべて展開した場所のもの",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-zip-readonly",
+                      "title":  "実行しても、展開したファイルは変わらず、増えない",
+                      "result":  "合格",
+                      "expected":  "159/0",
+                      "actual":  "159/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-zip-nonet",
+                      "title":  "実行時のソースに、ネットワークへ接続する処理がない",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  ""
+                  }
+              ]
+}

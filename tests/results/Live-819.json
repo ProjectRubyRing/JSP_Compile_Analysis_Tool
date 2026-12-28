@@ -1,0 +1,42 @@
+{
+    "group":  "Live-819",
+    "finishedAt":  "2026-12-28 23:49:38",
+    "seconds":  18.1,
+    "passed":  4,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "Live-819-8.1.9-success",
+                      "title":  "8.1.9: サーバーで翻訳できたページと、ツールで測定できたページが一致",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\out-Live-819\\JspAudit_live2_20261228_234928\\data\\result.json"
+                  },
+                  {
+                      "id":  "Live-819-8.1.9-length",
+                      "title":  "8.1.9: 全メソッドの code_length がサーバーの class と一致（31 対象・33 class）",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\out-Live-819\\JspAudit_live2_20261228_234928\\data\\result.json"
+                  },
+                  {
+                      "id":  "Live-819-8.1.9-bytes",
+                      "title":  "8.1.9: class 全体の bytes も一致",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\out-Live-819\\JspAudit_live2_20261228_234928\\data\\result.json"
+                  },
+                  {
+                      "id":  "Live-819-8.1.9-count",
+                      "title":  "8.1.9: 比較した class が 1 つ以上ある",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  }
+              ]
+}

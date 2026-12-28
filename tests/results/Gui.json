@@ -1,0 +1,74 @@
+{
+    "group":  "Gui",
+    "finishedAt":  "2026-12-28 23:52:50",
+    "seconds":  62.8,
+    "passed":  8,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "G-gui",
+                      "title":  "BAT のダブルクリック → WAR 指定 → 環境チェック → 解析開始 → 完了 → 画面を閉じる（場所: <作業場所>\\配布 確認 (A\u0026B)\\JspAudit_v1.0.0）",
+                      "result":  "合格",
+                      "expected":  "完了しました。/0/1",
+                      "actual":  "完了しました。/0/1",
+                      "evidence":  "<作業場所>\\画面 (A\u0026B)\\shots"
+                  },
+                  {
+                      "id":  "G-gui-policy",
+                      "title":  "この PC の実行ポリシー（Restricted）のまま開ける。初期状態の Restricted なら、確認に Y と答えて開く",
+                      "result":  "合格",
+                      "expected":  "Y を押した",
+                      "actual":  "Y を押した",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-gui-measured",
+                      "title":  "画面から実コンパイルした結果に、実測値がある",
+                      "result":  "合格",
+                      "expected":  "完全測定",
+                      "actual":  "完全測定",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-gui-label",
+                      "title":  "参考測定であることを、画面のどのタブでも見える位置に表示する",
+                      "result":  "合格",
+                      "expected":  "公開版で実測・EAP への適用は参考（JBoss EAP 製品では測定しない）",
+                      "actual":  "公開版で実測・EAP への適用は参考（JBoss EAP 製品では測定しない）",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-gui-excel",
+                      "title":  "「Excel を開く」で報告書が開く",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit_container_20261228_235201.xlsx - Excel"
+                  },
+                  {
+                      "id":  "F-gui-cancel",
+                      "title":  "画面の「中止」で止まり、途中結果と未処理数を残す",
+                      "result":  "合格",
+                      "expected":  "中止しました。ここまでの結果を出力しました。/1/True",
+                      "actual":  "中止しました。ここまでの結果を出力しました。/1/True",
+                      "evidence":  "未処理 24 件"
+                  },
+                  {
+                      "id":  "F-gui-process",
+                      "title":  "中止した後に、起動した JVM を残さない",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-gui-untrusted",
+                      "title":  "信頼確認で「いいえ」なら、コンパイルせず棚卸しだけを行う",
+                      "result":  "合格",
+                      "expected":  "完了しました。/False/1",
+                      "actual":  "完了しました。/False/1",
+                      "evidence":  ""
+                  }
+              ]
+}

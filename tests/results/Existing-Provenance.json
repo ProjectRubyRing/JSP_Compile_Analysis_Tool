@@ -1,0 +1,114 @@
+{
+    "group":  "Existing-Provenance",
+    "finishedAt":  "2026-12-28 23:48:10",
+    "seconds":  103.9,
+    "passed":  13,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "X-verified",
+                      "title":  "EAP も JDK もなしで、出所を確認できた生成物を該当版として使う",
+                      "result":  "合格",
+                      "expected":  "old/new",
+                      "actual":  "old/new",
+                      "evidence":  "<作業場所>\\Existing-Provenance\\out-existing\\JspAudit_main_20261228_234808\\data\\result.json"
+                  },
+                  {
+                      "id":  "X-diff",
+                      "title":  "既存生成物どうしで差分を計算し、方式を明示",
+                      "result":  "合格",
+                      "expected":  "比較可（既存生成物を含む）/22032/3",
+                      "actual":  "比較可（既存生成物を含む）/22032/3",
+                      "evidence":  "旧版は通常、新版は危険（残り 2,084、旧版との差 +22,032）"
+                  },
+                  {
+                      "id":  "X-log",
+                      "title":  "取り込んだログのメソッド長超過を、旧成功→新超過として最優先にする",
+                      "result":  "合格",
+                      "expected":  "1/上限超過・コンパイル失敗/True",
+                      "actual":  "1/上限超過・コンパイル失敗/True",
+                      "evidence":  "対応の根拠: ログの要求 URI /app/limit/new-over.jsp（動的 include 先の失敗なら別のページの可能性がある）"
+                  },
+                  {
+                      "id":  "X-log-syntax",
+                      "title":  "ログの構文エラーはメソッド長超過に混ぜない",
+                      "result":  "合格",
+                      "expected":  "構文エラー",
+                      "actual":  "構文エラー",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "X-map-smap",
+                      "title":  "SMAP の JSP パスとクラス名規則で対応付け、取込元も分かる",
+                      "result":  "合格",
+                      "expected":  "SMAP の JSP パスとクラス命名規則の両方に一致/True",
+                      "actual":  "SMAP の JSP パスとクラス命名規則の両方に一致/True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "X-map-tag",
+                      "title":  "タグファイルの class も対応付ける",
+                      "result":  "合格",
+                      "expected":  "完全測定",
+                      "actual":  "完全測定",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "X-map-lost",
+                      "title":  "SMAP で ? に化けた日本語のパスでも、class 名と文字数で対応付け、報告には元の名前を出す",
+                      "result":  "合格",
+                      "expected":  "完全測定//日本語/一覧 表示.jsp",
+                      "actual":  "完全測定//日本語/一覧 表示.jsp",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "X-map-jartag",
+                      "title":  "JAR の中のタグファイルの class も対応付ける。自分自身を取込先に数えない",
+                      "result":  "合格",
+                      "expected":  "完全測定/0",
+                      "actual":  "完全測定/0",
+                      "evidence":  "SMAP の JAR 内パスとクラス名に一致（該当するタグファイルは 1 つだけ）"
+                  },
+                  {
+                      "id":  "X-map-all",
+                      "title":  "回収した JSP の class は、すべて WAR の JSP・タグに対応付く",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "X-missing",
+                      "title":  "生成物がない JSP は未測定（理由付き）",
+                      "result":  "合格",
+                      "expected":  "未測定/True",
+                      "actual":  "未測定/True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "X-other-war",
+                      "title":  "別の WAR から作られた生成物は、製品版の集計に入れない",
+                      "result":  "合格",
+                      "expected":  "由来不明/True/0",
+                      "actual":  "由来不明/True/0",
+                      "evidence":  "別の WAR から作られた生成物（war.sha256 が一致しない: 0000000000000000000000000000000000000000000000000000000000000000）"
+                  },
+                  {
+                      "id":  "X-version",
+                      "title":  "版が欄と違う生成物は、由来不明として扱う",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "X-noprov",
+                      "title":  "出所ファイルがなければ単体で計測する",
+                      "result":  "合格",
+                      "expected":  "/True",
+                      "actual":  "/True",
+                      "evidence":  ""
+                  }
+              ]
+}

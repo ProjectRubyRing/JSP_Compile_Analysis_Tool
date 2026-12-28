@@ -1,0 +1,4 @@
+build/cache/
+dist/
+tests/results/*.log
+tests/results/*.log.err

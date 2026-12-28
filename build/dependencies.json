@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "note": "公開版エンジンに同梱する依存のロックファイル。Build-Engine.ps1 はここに書かれた座標と SHA-256 以外を受け付けない。",
+  "repository": "https://repo1.maven.org/maven2/",
+  "profiles": [
+    {
+      "id": "eap-8.1.0",
+      "title": "公開版（8.1.0 対応構成）",
+      "correspondsTo": "8.1.0",
+      "manifest": "org.jboss.eap.channels:eap-8.1:1.0.0.GA-redhat-00012",
+      "basis": "Red Hat 公開 Maven リポジトリの EAP 8.1 チャネルマニフェスト 1.0.0.GA が Jastow 2.2.8.Final-redhat-00001 と ECJ 3.33.0.redhat-00001 を指定。Maven Central の Jastow 2.2.8.Final は製品 JAR と全クラスがバイト一致（Version.class を除く）。ECJ 3.33.0 は Java ソース 535 ファイルが製品版と一致。"
+    },
+    {
+      "id": "eap-8.1.9",
+      "title": "公開版（8.1.9 対応構成）",
+      "correspondsTo": "8.1.9",
+      "manifest": "org.jboss.eap.channels:eap-8.1:1.9.0.GA-redhat-00005",
+      "basis": "Red Hat 公開 Maven リポジトリの EAP 8.1 チャネルマニフェスト 1.9.0.GA が Jastow 2.2.9.SP1-redhat-00001 と ECJ 3.33.0.redhat-00001 を指定。2.2.9.SP1 は Maven Central に無いため、Java ソースが完全に一致する 2.2.10.Final（自動生成されるロガーの日付だけが異なる）を使用。ECJ 3.33.0 は Java ソース 535 ファイルが製品版と一致。"
+    }
+  ],
+  "artifacts": [
+    { "module": "io.undertow.jsp", "profile": "eap-8.1.0", "groupId": "io.undertow.jastow", "artifactId": "jastow", "version": "2.2.8.Final", "sha256": "1ec2c0469bde0173f3f7d992dc5d5e923bb7dcffc5ff0c40f66b1fec3ce8b280", "license": "Apache-2.0", "purpose": "JSP → Java 翻訳器（Jastow）" },
+    { "module": "io.undertow.jsp", "profile": "eap-8.1.9", "groupId": "io.undertow.jastow", "artifactId": "jastow", "version": "2.2.10.Final", "sha256": "3167a36cedb463c8d0cfc3adb44fbadc8d4f1f741a8be65e51239cd763ad3466", "license": "Apache-2.0", "purpose": "JSP → Java 翻訳器（Jastow）" },
+    { "module": "org.eclipse.jdt.ecj", "profile": "common", "groupId": "org.eclipse.jdt", "artifactId": "ecj", "version": "3.33.0", "sha256": "f7686c4960cf70c2ebc5c500a73a8cfc04541b730c18f1c5c21329889b137f45", "license": "EPL-2.0", "purpose": "Java → class コンパイラ（ECJ）" },
+    { "module": "io.undertow.core", "profile": "eap-8.1.0", "groupId": "io.undertow", "artifactId": "undertow-core", "version": "2.3.18.Final", "sha256": "7dabc02f846910d72591055df33913959130262b1071477ef3f25db45058110e", "license": "Apache-2.0", "purpose": "ServletContext の提供（HTTP ポートは開かない）" },
+    { "module": "io.undertow.servlet", "profile": "eap-8.1.0", "groupId": "io.undertow", "artifactId": "undertow-servlet", "version": "2.3.18.Final", "sha256": "fbb3b931020d729a5fbd23d8cc59202fba1cc9b902f6c38981acf78a7bf020bd", "license": "Apache-2.0", "purpose": "ServletContext の提供" },
+    { "module": "io.undertow.core", "profile": "eap-8.1.9", "groupId": "io.undertow", "artifactId": "undertow-core", "version": "2.3.26.Final", "sha256": "413ca425551016ea72db5196655cd661a501c7b892085d7a12e34ddfc2fc5f42", "license": "Apache-2.0", "purpose": "ServletContext の提供（HTTP ポートは開かない）" },
+    { "module": "io.undertow.servlet", "profile": "eap-8.1.9", "groupId": "io.undertow", "artifactId": "undertow-servlet", "version": "2.3.26.Final", "sha256": "bf4d2119df38cca0ec933cf462d321ff107b386fcc4beb436bea08c07b3a2879", "license": "Apache-2.0", "purpose": "ServletContext の提供" },
+    { "module": "jakarta.el.api", "profile": "eap-8.1.0", "groupId": "org.jboss.spec.jakarta.el", "artifactId": "jboss-el-api_5.0_spec", "version": "4.0.1.Final", "sha256": "1a0417f0ccb6f6d8c2bb5fb3c45225ea198c0f6e16b911cf32eda61b6d5fde70", "license": "EPL-2.0 OR GPL-2.0-with-classpath-exception", "purpose": "EL API" },
+    { "module": "jakarta.el.api", "profile": "eap-8.1.9", "groupId": "org.jboss.spec.jakarta.el", "artifactId": "jboss-el-api_5.0_spec", "version": "4.0.2.Final", "sha256": "e49cb65af332f50acc681ae6c417c1087161da1dcb23d2f123fce8620a0ed412", "license": "EPL-2.0 OR GPL-2.0-with-classpath-exception", "purpose": "EL API" },
+    { "module": "org.jboss.logging", "profile": "eap-8.1.0", "groupId": "org.jboss.logging", "artifactId": "jboss-logging", "version": "3.6.1.Final", "sha256": "5e08a4b092dc85b337f0910a740571d8720cfa565fabd880a8caf94a657ca416", "license": "Apache-2.0", "purpose": "ログ API" },
+    { "module": "org.jboss.logging", "profile": "eap-8.1.9", "groupId": "org.jboss.logging", "artifactId": "jboss-logging", "version": "3.6.3.Final", "sha256": "7c12ee575508f81e22b1db9334b969d0ec54ef0fd1dcba24eeab1a44235fc366", "license": "Apache-2.0", "purpose": "ログ API" },
+    { "module": "jakarta.servlet.api", "profile": "common", "groupId": "jakarta.servlet", "artifactId": "jakarta.servlet-api", "version": "6.0.0", "sha256": "c034eb1afb158987dbb53a5fea0cadf611c8dae8daadd59c44d9d5ab70129cef", "license": "EPL-2.0 OR GPL-2.0-with-classpath-exception", "purpose": "Servlet API" },
+    { "module": "jakarta.servlet.jsp.api", "profile": "common", "groupId": "jakarta.servlet.jsp", "artifactId": "jakarta.servlet.jsp-api", "version": "3.1.1", "sha256": "429b24f0049baaad272f4e719fec564739ff33798741f4c94bcb3510944cc5e5", "license": "EPL-2.0 OR GPL-2.0-with-classpath-exception", "purpose": "JSP API" },
+    { "module": "jakarta.servlet.jstl.api", "profile": "common", "groupId": "jakarta.servlet.jsp.jstl", "artifactId": "jakarta.servlet.jsp.jstl-api", "version": "3.0.2", "sha256": "d55951aefedb543cb16193a873b92d22c40c3b8ba26cfa7ed9229eb118bb9c9b", "license": "EPL-2.0 OR GPL-2.0-with-classpath-exception", "purpose": "JSTL API" },
+    { "module": "jakarta.servlet.jstl.api", "profile": "common", "groupId": "org.glassfish.web", "artifactId": "jakarta.servlet.jsp.jstl", "version": "3.0.1", "sha256": "5cc6e60b9e74d38c25fe4f2d22dfd40577f5b8396bc885f7061cd2c525a43b86", "license": "EPL-2.0 OR GPL-2.0-with-classpath-exception", "purpose": "JSTL 実装と TLD（製品は 3.0.2.redhat。TLD は全ファイル一致）" },
+    { "module": "org.glassfish.expressly", "profile": "common", "groupId": "org.glassfish.expressly", "artifactId": "expressly", "version": "5.0.0", "sha256": "b0c872737bb8381921b304d0952854666d1ba320b9b3c5bf4d70a09a86b61524", "license": "EPL-2.0 OR GPL-2.0-with-classpath-exception", "purpose": "EL 実装（翻訳時の EL 検証）" },
+    { "module": "jakarta.annotation.api", "profile": "common", "groupId": "jakarta.annotation", "artifactId": "jakarta.annotation-api", "version": "2.1.1", "sha256": "5f65fdaf424eee2b55e1d882ba9bb376be93fb09b37b808be6e22e8851c909fe", "license": "EPL-2.0 OR GPL-2.0-with-classpath-exception", "purpose": "Annotation API" },
+    { "module": "jakarta.platform.api", "profile": "common", "groupId": "jakarta.platform", "artifactId": "jakarta.jakartaee-api", "version": "10.0.0", "sha256": "05e16b3fd69bdc0baf64e6dc4256f49a285fd663c88f918e07850bc8a388d610", "license": "EPL-2.0 OR GPL-2.0-with-classpath-exception", "purpose": "その他の Jakarta EE 10 API（EAP が実行時に提供する型の解決用）" },
+    { "module": "org.jboss.xnio", "profile": "common", "groupId": "org.jboss.xnio", "artifactId": "xnio-api", "version": "3.8.16.Final", "sha256": "3572098fe1687dabd90f0222080fb158f63ca771c42ef1d39974434849f78bc4", "license": "Apache-2.0", "purpose": "Undertow の依存" },
+    { "module": "org.jboss.threads", "profile": "common", "groupId": "org.jboss.threads", "artifactId": "jboss-threads", "version": "2.4.0.Final", "sha256": "7e59aa84a7dbd9b607c5bc993b56595fd0081c0d8993cc32fe3b632be5a47418", "license": "Apache-2.0", "purpose": "Undertow の依存" },
+    { "module": "org.wildfly.common", "profile": "common", "groupId": "org.wildfly.common", "artifactId": "wildfly-common", "version": "1.7.0.Final", "sha256": "02baad428c4a0fc2f503795d08644752a15731fb51c3da1add108d5e6ac5d283", "license": "Apache-2.0", "purpose": "Undertow の依存" },
+    { "module": "org.wildfly.client.config", "profile": "common", "groupId": "org.wildfly.client", "artifactId": "wildfly-client-config", "version": "1.0.1.Final", "sha256": "80a4e963ce94ebb043ecb0f2c0e77d327f23dc87d81350b863752eedfa2c3bb3", "license": "Apache-2.0", "purpose": "Undertow の依存" },
+    { "module": "*boot", "profile": "common", "groupId": "org.jboss.modules", "artifactId": "jboss-modules", "version": "2.1.6.Final", "sha256": "ea09e6c8410d57a5d3ae641241be6848bd4ab2e4363e0992a6e2b349229888c3", "license": "Apache-2.0 AND Indiana University Extreme! Lab Software License 1.1.1", "purpose": "モジュール式クラスローダー（製品と同じ版）" }
+  ],
+  "modules": {
+    "io.undertow.jsp": ["java.desktop", "java.naming", "java.xml", "jakarta.servlet.api", "jakarta.servlet.jsp.api", "jakarta.servlet.jstl.api", "org.jboss.logging", "io.undertow.core", "io.undertow.servlet", "org.jboss.xnio", "org.eclipse.jdt.ecj"],
+    "org.eclipse.jdt.ecj": ["java.compiler"],
+    "io.undertow.core": ["java.naming", "java.security.jgss", "java.sql", "jdk.unsupported", "org.jboss.xnio", "org.jboss.logging", "org.wildfly.common"],
+    "io.undertow.servlet": ["io.undertow.core", "jakarta.annotation.api", "jakarta.servlet.api", "jakarta.servlet.jsp.api", "jakarta.servlet.jstl.api", "jdk.unsupported", "org.jboss.logging", "org.jboss.xnio"],
+    "jakarta.el.api": ["java.desktop"],
+    "org.jboss.logging": ["java.logging"],
+    "jakarta.servlet.api": [],
+    "jakarta.servlet.jsp.api": ["java.desktop", "jakarta.servlet.api+export", "org.glassfish.expressly+export"],
+    "jakarta.servlet.jstl.api": ["java.desktop", "java.logging", "java.naming", "java.sql", "java.xml", "jakarta.servlet.api", "jakarta.servlet.jsp.api"],
+    "org.glassfish.expressly": ["java.desktop", "jakarta.el.api+export+services"],
+    "jakarta.annotation.api": [],
+    "jakarta.platform.api": ["java.se", "jakarta.servlet.api", "jakarta.servlet.jsp.api", "jakarta.annotation.api"],
+    "org.jboss.xnio": ["java.logging", "java.management", "java.security.sasl", "org.jboss.logging", "org.jboss.threads", "org.wildfly.common", "org.wildfly.client.config"],
+    "org.jboss.threads": ["java.management", "jdk.unsupported", "org.wildfly.common", "org.jboss.logging"],
+    "org.wildfly.common": ["java.management", "java.xml", "org.jboss.logging"],
+    "org.wildfly.client.config": ["java.xml", "org.wildfly.common", "org.jboss.logging"]
+  },
+  "licenseTexts": [
+    { "file": "Apache-2.0.txt", "artifact": "org.jboss.threads:jboss-threads", "entry": "META-INF/LICENSE.txt" },
+    { "file": "EPL-2.0_GPL-2.0-CE.md", "artifact": "jakarta.servlet.jsp.jstl:jakarta.servlet.jsp.jstl-api", "entry": "META-INF/LICENSE.md" },
+    { "file": "XPP3-LICENSE.txt", "artifact": "org.jboss.modules:jboss-modules", "entry": "XPP3-LICENSE.txt" },
+    { "file": "ecj-about.html", "artifact": "org.eclipse.jdt:ecj", "entry": "about.html" },
+    { "file": "NOTICE-jakarta.annotation-api.md", "artifact": "jakarta.annotation:jakarta.annotation-api", "entry": "META-INF/NOTICE.md" },
+    { "file": "NOTICE-jakarta.servlet.jsp-api.md", "artifact": "jakarta.servlet.jsp:jakarta.servlet.jsp-api", "entry": "META-INF/NOTICE.md" },
+    { "file": "NOTICE-jstl.md", "artifact": "org.glassfish.web:jakarta.servlet.jsp.jstl", "entry": "META-INF/NOTICE.md" },
+    { "file": "NOTICE-jstl-api.md", "artifact": "jakarta.servlet.jsp.jstl:jakarta.servlet.jsp.jstl-api", "entry": "META-INF/NOTICE.md" },
+    { "file": "NOTICE-jboss-el-api.md", "artifact": "org.jboss.spec.jakarta.el:jboss-el-api_5.0_spec", "entry": "META-INF/NOTICE.md" }
+  ]
+}

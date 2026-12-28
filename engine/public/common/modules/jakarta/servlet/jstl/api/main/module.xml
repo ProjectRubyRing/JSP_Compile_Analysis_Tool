@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Build-Engine.ps1 が build\dependencies.json から生成。依存関係は EAP 8.1 の同名モジュールに合わせている。 -->
+<module xmlns="urn:jboss:module:1.9" name="jakarta.servlet.jstl.api">
+    <resources>
+        <resource-root path="jakarta.servlet.jsp.jstl-api-3.0.2.jar"/>
+        <resource-root path="jakarta.servlet.jsp.jstl-3.0.1.jar"/>
+    </resources>
+    <dependencies>
+        <module name="java.desktop"/>
+        <module name="java.logging"/>
+        <module name="java.naming"/>
+        <module name="java.sql"/>
+        <module name="java.xml"/>
+        <module name="jakarta.servlet.api"/>
+        <module name="jakarta.servlet.jsp.api"/>
+    </dependencies>
+</module>

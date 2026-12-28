@@ -1,0 +1,66 @@
+{
+    "group":  "Product-Wrong",
+    "finishedAt":  "2026-12-28 23:48:18",
+    "seconds":  103.8,
+    "passed":  7,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "B-invalid",
+                      "title":  "片方の指定先が不正でも、もう片方は最後まで測定し、公開版を理由付きで追加",
+                      "result":  "合格",
+                      "expected":  "失敗/完了/完了/True",
+                      "actual":  "失敗/完了/完了/True",
+                      "evidence":  "フォルダーが存在しない: <作業場所>\\Product-Wrong\\no-such-eap"
+                  },
+                  {
+                      "id":  "B-same-home",
+                      "title":  "同じ EAP_HOME を両欄に指定: 版が合う側だけ測定し、重複を明示",
+                      "result":  "合格",
+                      "expected":  "失敗/完了/True",
+                      "actual":  "失敗/完了/True",
+                      "evidence":  "もう一方の欄と同じ EAP_HOME が指定されている（検出した版 8.1.9）"
+                  },
+                  {
+                      "id":  "B-swapped",
+                      "title":  "旧・新の逆指定: 測定せず、検出した版を示す",
+                      "result":  "合格",
+                      "expected":  "失敗/失敗/True/True",
+                      "actual":  "失敗/失敗/True/True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "B-mixed",
+                      "title":  "別版の混入: メタデータどうしの不一致と、記録と実物の JAR の不一致を警告",
+                      "result":  "合格",
+                      "expected":  "True/True",
+                      "actual":  "True/True",
+                      "evidence":  "製品メタデータどうしで版が一致しない: 8.1.7 / 8.1.9（更新の途中、または別版のファイルが混入した可能性） / jastow の版がインストール記録と違う（記録 2.2.8.Final-redhat-00001 / 実物 2.2.9.SP1-redhat-00001）。別版のファイルが混入した可能性がある / 選択欄は 8.1.9 だが、検出した版は 8.1.7"
+                  },
+                  {
+                      "id":  "B-incomplete",
+                      "title":  "JSP のモジュールがない EAP_HOME は使えない理由を示す",
+                      "result":  "合格",
+                      "expected":  "False/True",
+                      "actual":  "False/True",
+                      "evidence":  "モジュール io.undertow.jsp が見つからない（この EAP_HOME では JSP をコンパイルできない） / モジュール org.eclipse.jdt.ecj が見つからない（この EAP_HOME では JSP をコンパイルできない）"
+                  },
+                  {
+                      "id":  "B-stale",
+                      "title":  "親の CLASSPATH・JAVA_TOOL_OPTIONS・古い生成物に影響されない",
+                      "result":  "合格",
+                      "expected":  "完全測定/False/True",
+                      "actual":  "完全測定/False/True",
+                      "evidence":  "<作業場所>\\Product-Wrong\\out-Wrong\\JspAudit_hostile_20261228_234814\\data\\result.json"
+                  },
+                  {
+                      "id":  "B-home-unchanged",
+                      "title":  "EAP_HOME に何も書き込まない",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  }
+              ]
+}
