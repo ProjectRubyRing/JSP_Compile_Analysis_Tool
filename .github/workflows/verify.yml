@@ -23,6 +23,8 @@ jobs:
             powershell.exe -NoProfile -File D:\v\dist-work\build\Build.ps1 -Task DistZip 2>&1 | Out-File D:\v\dist.log -Append
             powershell.exe -NoProfile -File D:\v\dist-work\build\Build.ps1 -Task Sample -JdkHome $env:JAVA_HOME_21_X64 2>&1 | Out-File D:\v\dist.log -Append
             New-Item -ItemType Directory D:\v\zt, D:\v\zr | Out-Null
+            foreach ($f in Get-ChildItem D:\v\dist-work\tests -Recurse -Include *.ps1, *.psm1) { $t = [IO.File]::ReadAllText($f.FullName); $u = $t -replace 'CreateNoWindow = (\$?)true', 'CreateNoWindow = $1false'; if ($u -cne $t) { [IO.File]::WriteAllText($f.FullName, $u, [Text.UTF8Encoding]::new($true)) } }
+            Set-Culture ja-JP; chcp 932 | Out-Null
             powershell.exe -NoProfile -Command "& 'D:\v\dist-work\tests\Run-Tests.ps1' -JdkHome '$env:JAVA_HOME_21_X64' -WorkRoot D:\v\zt -ResultDir D:\v\zr -Group Zip" 2>&1 | Out-File D:\v\dist.log -Append
             Get-ChildItem D:\v\dist-work\dist | Out-File D:\v\dist.log -Append
             python ci\ci\emit.py tar D:\v\dist.log D:\v\zr
