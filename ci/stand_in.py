@@ -10,6 +10,7 @@ def with_manifest(data, changes):
     src = zipfile.ZipFile(io.BytesIO(data)); out = io.BytesIO()
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         for i in src.infolist():
+            if re.match(r'META-INF/[^/]+\.(SF|RSA|DSA|EC)$', i.filename): continue   # 中身を変えるので署名は外す
             b = src.read(i)
             if i.filename == 'META-INF/MANIFEST.MF':
                 t = b.decode('utf-8').replace('\r\n', '\n')

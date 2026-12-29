@@ -36,7 +36,7 @@ foreach ($n in $cases.Keys) {
         $a += "-$k"; $a += "`"$v`""
     }
     $i = New-Object Diagnostics.ProcessStartInfo("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", ($a -join ' '))
-    $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardOutput = $true; $i.RedirectStandardError = $true
+    $i.UseShellExecute = $false; $i.CreateNoWindow = $false; $i.RedirectStandardOutput = $true; $i.RedirectStandardError = $true
     $w = [Diagnostics.Stopwatch]::StartNew()
     $p = [Diagnostics.Process]::Start($i); $e = $p.StandardError.ReadToEndAsync(); $t = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
     [IO.File]::WriteAllText("$dir\stdout.txt", $t + '--- stderr ---' + $e.Result, (New-Object Text.UTF8Encoding($false)))

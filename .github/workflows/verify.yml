@@ -20,8 +20,9 @@ jobs:
           git -C ci worktree add --detach D:\v\base (git -C ci rev-list --all | Where-Object { $_ -like 'e9a5ae7*' })
           curl.exe -sSfL -o D:\v\dist.zip https://repo1.maven.org/maven2/org/wildfly/wildfly-ee-dist/35.0.1.Final/wildfly-ee-dist-35.0.1.Final.zip
           python ci\ci\stand_in.py D:\v\dist.zip D:\v\base\engine\public D:\v\eap
+          # 試験が起動する子プロセスを、日本語版 Windows と同じ文字コード（932）のコンソールで動かす。試験の判定は変えない
+          foreach ($f in Get-ChildItem D:\v\base\tests -Recurse -Include *.ps1, *.psm1) { $t = [IO.File]::ReadAllText($f.FullName); $u = $t -replace 'CreateNoWindow = (\$?)true', 'CreateNoWindow = $1false'; if ($u -cne $t) { [IO.File]::WriteAllText($f.FullName, $u, [Text.UTF8Encoding]::new($true)); "patched $($f.Name)" } }
           Set-Culture ja-JP
-          New-Item HKCU:\Console -Force | Out-Null; New-ItemProperty HKCU:\Console -Name CodePage -Value 932 -PropertyType DWord -Force | Out-Null
           Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' | Select-Object Release, Version | Format-List
       - name: tests
         if: matrix.what != 'capture' && matrix.what != 'gui'
