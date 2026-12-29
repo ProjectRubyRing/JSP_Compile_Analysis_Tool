@@ -66,13 +66,12 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 $modules = Join-Path $PSScriptRoot 'modules'
-foreach ($m in 'JspAudit.Core.psm1', 'JspAudit.Plan.psm1') {
-    if (-not (Test-Path -LiteralPath (Join-Path $modules $m))) {
-        Write-Host "modules\$m がありません。ZIP をすべて展開してから実行してください。"
-        exit 4
-    }
-    Import-Module (Join-Path $modules $m) -Force -DisableNameChecking
+$core = Join-Path $modules 'JspAudit.Core.psm1'
+if (-not (Test-Path -LiteralPath $core)) {
+    Write-Host 'modules\JspAudit.Core.psm1 がありません。ZIP をすべて展開してから実行してください。'
+    exit 4
 }
+Import-Module $core -Force -DisableNameChecking
 $blocker = Get-JspAuditBlocker
 if ($blocker) { Write-Host $blocker; exit 5 }
 

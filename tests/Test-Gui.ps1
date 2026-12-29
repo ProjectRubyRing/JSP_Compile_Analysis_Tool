@@ -34,7 +34,7 @@ else { Add-Case 'G-gui-excel' '「Excel を開く」で報告書が開く' $true
 $r = Drive '中止' @{ War = (Join-Path $in 'steps.war'); CancelAfter = 0.2 }
 $left = @(foreach ($l in $r.Data.lanes) { foreach ($u in $l.units) { if ($u.state -eq '未測定' -and $u.detail -like '中止*') { $u.key } } }).Count
 Add-Case 'F-gui-cancel' '画面の「中止」で止まり、途中結果と未処理数を残す' '中止しました。ここまでの結果を出力しました。/1/True' "$($r['状態'])/$($r.Excel)/$($left -gt 0)" "未処理 $left 件"
-Add-Case 'F-gui-process' '中止した後に、起動した JVM を残さない' 0 (@(Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object { $_.CommandLine -like '*jspaudit.boot.Main*' }).Count)
+Add-Case 'F-gui-process' '中止した後に、起動した JVM を残さない' 0 (@(Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object { $_.CommandLine -like '*jspaudit.Main*' }).Count)
 $r = Drive '信頼しない' @{ War = (Join-Path $in 'container.war'); Trust = 'No' }
 Add-Case 'A-gui-untrusted' '信頼確認で「いいえ」なら、コンパイルせず棚卸しだけを行う' '完了しました。/False/1' "$($r['状態'])/$($r.Data.compile)/$($r.Excel)"
 Complete-TestGroup

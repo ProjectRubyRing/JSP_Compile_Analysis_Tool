@@ -3,7 +3,7 @@
     試験をまとめて実行し、結果を tests\results に残す。独立した組は並行して動かす。
 .DESCRIPTION
     -Group には、既定の組のほかに次を指定できる。
-      Zip  配布 ZIP（dist）を展開して試す。先に build\New-DistZip.ps1 を実行しておく
+      Zip  配布 ZIP（dist）を展開して試す。先に build\Build.ps1 -Task DistZip を実行しておく
       Gui  画面を実際に操作する。対話できるデスクトップで、単独で実行する
 .EXAMPLE
     powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome "C:\Program Files\Java\jdk-21"

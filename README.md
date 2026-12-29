@@ -263,7 +263,7 @@ EAP の製品ファイルは含みません。
 JAR や Excel などのバイナリは、すべて Base64 のテキスト（`*.b64`）にして入れています。測定に使う JAR はツールが自動で復元するので、操作は要りません。`samples` の報告書を見るときは、次のコマンドで Excel ファイルに戻します（`-OutDir` は出力先。スクリプトの実行が無効な PC では `-ExecutionPolicy RemoteSigned` を付けます）。
 
 ```
-powershell.exe -NoProfile -File build\Convert-Base64.ps1 samples\*.b64 -OutDir C:\work
+powershell.exe -NoProfile -File build\Build.ps1 -Task Base64 samples\*.b64 -OutDir C:\work
 ```
 
 `samples` の報告書は、値は測定結果のままで、パスの表記だけを置き換えています。

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "公開版エンジンに同梱する依存のロックファイル。Build-Engine.ps1 はここに書かれた座標と SHA-256 以外を受け付けない。",
+  "note": "公開版エンジンに同梱する依存のロックファイル。Build.ps1 はここに書かれた座標と SHA-256 以外を受け付けない。",
   "repository": "https://repo1.maven.org/maven2/",
   "profiles": [
     {

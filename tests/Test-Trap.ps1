@@ -6,14 +6,13 @@ $ErrorActionPreference = 'Stop'
 if (-not $ResultDir) { $ResultDir = Join-Path $PSScriptRoot 'results' }
 if (-not $ToolRoot) { $ToolRoot = Split-Path -Parent $PSScriptRoot }
 Import-Module (Join-Path $ToolRoot 'modules\JspAudit.Core.psm1') -Force -DisableNameChecking
-Import-Module (Join-Path $ToolRoot 'modules\JspAudit.Plan.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib\TestLib.psm1') -Force -DisableNameChecking
 Import-JspAuditCore
 Start-TestGroup "Trap-$Part" $ResultDir
 $wars = Join-Path $WorkRoot 'wars-trap'
 [void](& (Join-Path $PSScriptRoot 'New-TestWar.ps1') -OutDir $wars -Name hang, halt, steps)
 $base = @{ OutDir = (Join-Path $WorkRoot 'out-trap'); WorkDir = (Join-Path $WorkRoot 'work-trap'); Java = $JdkHome; TrustWar = $true }
-function Get-Leftover { @(Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object { $_.CommandLine -like '*jspaudit.boot.Main*' -and $_.CommandLine -like '*job*' -and $mine -contains $_.ParentProcessId }) }
+function Get-Leftover { @(Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object { $_.CommandLine -like '*jspaudit.Main*' -and $_.CommandLine -like '*job*' -and $mine -contains $_.ParentProcessId }) }
 
 if ($Part -eq 'Stuck') {
 $jobs = @{}

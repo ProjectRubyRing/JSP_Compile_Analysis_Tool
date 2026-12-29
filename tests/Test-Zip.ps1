@@ -40,7 +40,7 @@ $run = Start-Audit @{ War = (Join-Path $wars 'main.war'); OutDir = (Join-Path $W
 # 動いている間、このツールのプロセスが開いた TCP 接続を採取する
 $seen = @{}; $talk = @{}; $samples = 0
 while (-not $run.Done.IsCompleted) {
-    foreach ($p in Get-CimInstance Win32_Process -Filter "Name = 'java.exe' OR Name = 'powershell.exe'") { if ($p.CommandLine -like "*$dir*" -or $p.CommandLine -like '*jspaudit.boot.Main*') { $seen["$($p.ProcessId)"] = $p.Name } }
+    foreach ($p in Get-CimInstance Win32_Process -Filter "Name = 'java.exe' OR Name = 'powershell.exe'") { if ($p.CommandLine -like "*$dir*" -or $p.CommandLine -like '*jspaudit.Main*') { $seen["$($p.ProcessId)"] = $p.Name } }
     foreach ($l in & "$env:SystemRoot\System32\netstat.exe" -ano -p TCP) { $c = $l.Trim() -split '\s+'; if ($c.Count -ge 5 -and $seen.ContainsKey($c[-1])) { $talk[$l.Trim()] = 1 } }
     $samples++
 }
