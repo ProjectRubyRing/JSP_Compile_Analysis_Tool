@@ -17,6 +17,15 @@ jobs:
           if (Test-Path ci\work\build\Build.ps1) {
             powershell.exe -NoProfile -File ci\work\build\Build.ps1 -Task Engine -JdkHome $env:JAVA_HOME_21_X64
             git -C ci status --short; git -C ci diff --stat
+            powershell.exe -NoProfile -File ci\work\build\Build.ps1 -Task Base64 ci\work\samples\*.b64 -OutDir D:\v\b64
+            Copy-Item ci\work D:\v\dist-work -Recurse; git -C ci worktree add --detach D:\v\base2 (git -C ci rev-list --all | Where-Object { $_ -like 'e9a5ae7*' })
+            powershell.exe -NoProfile -File D:\v\base2\build\New-DistZip.ps1 2>&1 | Out-File D:\v\dist.log
+            powershell.exe -NoProfile -File D:\v\dist-work\build\Build.ps1 -Task DistZip 2>&1 | Out-File D:\v\dist.log -Append
+            powershell.exe -NoProfile -File D:\v\dist-work\build\Build.ps1 -Task Sample -JdkHome $env:JAVA_HOME_21_X64 2>&1 | Out-File D:\v\dist.log -Append
+            New-Item -ItemType Directory D:\v\zt, D:\v\zr | Out-Null
+            powershell.exe -NoProfile -Command "& 'D:\v\dist-work\tests\Run-Tests.ps1' -JdkHome '$env:JAVA_HOME_21_X64' -WorkRoot D:\v\zt -ResultDir D:\v\zr -Group Zip" 2>&1 | Out-File D:\v\dist.log -Append
+            Get-ChildItem D:\v\dist-work\dist | Out-File D:\v\dist.log -Append
+            python ci\ci\emit.py tar D:\v\dist.log D:\v\zr
             python ci\ci\emit.py tar ci\work\engine\helper ci\work\engine\jars.sha256 ci\work\engine\public\catalog.json ci\work\engine\licenses
           }
           exit 0

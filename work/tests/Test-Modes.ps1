@@ -41,10 +41,12 @@ function Compare-Lane($Left, [string]$LeftLane, $Right, [string]$RightLane) {
 }
 
 if ($Part -eq 'Estimate') {
+    # 作業フォルダーは既定では利用者名の下にある。日本語や記号を含む場所でも動くことを、ここで確かめる
+    $work = Join-Path $WorkRoot '作業 (推測&JDK) 100%'
     $jobs = @{}
     foreach ($w in 'main', 'patterns', 'steps') {
         $war = Join-Path $wars "$w.war"
-        $jobs["$w-est"] = Begin @{ War = $war; Mode = 'Estimate'; WorkDir = (Join-Path $WorkRoot 'work-est') } $bare
+        $jobs["$w-est"] = Begin @{ War = $war; Mode = 'Estimate'; WorkDir = $work } $bare
         $jobs["$w-ref"] = Begin @{ War = $war; Mode = 'Base64'; WorkDir = (Join-Path $WorkRoot 'work-ref') } $ToolRoot
     }
     $all = New-Object System.Collections.ArrayList; $same = 0; $n = 0
@@ -63,7 +65,7 @@ if ($Part -eq 'Estimate') {
     $mean = ($all | Measure-Object Percent -Average).Average
     Add-Case 'H-error' "最大メソッドの誤差が 2% 以内（$n 件。同じ値 $same 件、平均 $('{0:N3}' -f $mean)%、最大 $('{0:N2}' -f $max.Percent)%: $($max.Text)）" $true ($max.Percent -le 2) ((@($all | Sort-Object Percent -Descending)[0..9] | ForEach-Object { $_.Text }) -join ' ; ')
     $d = $main.Data
-    Add-Case 'H-no-engine' 'Base64 を復元せず、Jastow・ECJ も読み込まない' 'False/0' "$(Test-Path -LiteralPath (Join-Path $WorkRoot 'work-est\engine'))/$(@((Get-Lane $d 'estOld').engine.classes).Count)"
+    Add-Case 'H-no-engine' 'Base64 を復元せず、Jastow・ECJ も読み込まない' 'False/0' "$(Test-Path -LiteralPath (Join-Path $work 'engine'))/$(@((Get-Lane $d 'estOld').engine.classes).Count)"
     Add-Case 'H-blank' '製品の欄に推定値を転記しない' 0 (@(foreach ($l in 'old', 'new') { foreach ($u in (Get-Lane $d $l).units) { if ($null -ne $u.max) { $u } } }).Count)
     $over = Get-Unit $d 'estNew' '/limit/over.jsp'
     Add-Case 'H-over' '上限を超えた JSP には、推定の大きさを示す' $true ("$($over.detail)" -match '推定 6\d,\d{3} バイト') "$($over.detail)"
@@ -131,7 +133,7 @@ if ($Part -eq 'Zip') {
     $cut = Join-Path $zips 'cut.zip'; $b = [IO.File]::ReadAllBytes($server); [IO.File]::WriteAllBytes($cut, [byte[]]$b[0..([int]($b.Length * 0.6))])
 
     # --- 正しい組合せ ---
-    $war = Join-Path $wars 'main.war'; $work = Join-Path $WorkRoot 'work-zip'
+    $war = Join-Path $wars 'main.war'; $work = Join-Path $WorkRoot '作業 (zip&class) 100%'
     $zipRun = Begin @{ War = $war; Mode = 'Zip'; OldZip = $server; NewZip = $maven; NewManagerZip = $manager; WorkDir = $work } $bare
     $refRun = Begin @{ War = $war; WorkDir = (Join-Path $WorkRoot 'work-ref') } $ToolRoot
     $r = Wait-Audit $zipRun; $b = Wait-Audit $refRun; $d = $r.Data

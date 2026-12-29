@@ -245,7 +245,7 @@ function Show-JspAuditWindow {
         [Windows.Threading.Dispatcher]::PushFrame($f)
     }
     $runCheck = {
-        $ui.Hint.Text = '環境を確認しています...'
+        $ui.Hint.Text = if ("$($fields.OldZip.Text)$($fields.NewZip.Text)$($fields.NewManagerZip.Text)".Trim()) { '環境を確認しています（zip を初めて使うときは、取り出しに時間がかかります）...' } else { '環境を確認しています...' }
         & $setBusy $true
         $window.Cursor = [Windows.Input.Cursors]::Wait
         & $doEvents
@@ -272,7 +272,7 @@ function Show-JspAuditWindow {
         }
     }
     $modeNotes = @{
-        Auto = 'EAP の zip があれば zip モード、EAP_HOME があれば製品、どちらもなければ同梱の公開版（base64）で測定する'
+        Auto = '指定に合わせて選ぶ（EAP の zip → EAP_HOME → 同梱の公開版 = base64 モード）'
         Base64 = '同梱の Base64 から公開版の JAR を復元して測定する。EAP_HOME を指定した版は製品で測定する'
         Zip = '「製品・既存生成物」タブで EAP の zip を指定する。同梱の Base64 は使わない'
         Estimate = '「詳細設定」タブの JDK 21 だけで大きさを推定する。値は実測ではない'
