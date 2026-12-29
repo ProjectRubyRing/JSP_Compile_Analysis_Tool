@@ -1,0 +1,56 @@
+name: verify
+on: { push: { branches: [ 'tmp/verify' ] } }
+permissions: { contents: read }
+env: { PYTHONUTF8: '1' }
+jobs:
+  run:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [ 'Unit,Public,Bat', 'Passive-NoJdk,Passive-Input,Passive-Output,Existing-Provenance,Existing-Damaged,Existing-Mapping', 'Trap-Stuck,Trap-Cancel,Excel', 'Product-Both,Product-Single,Product-Wrong', capture, gui ]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: ci, fetch-depth: 0 }
+      - name: prepare
+        shell: pwsh
+        run: |
+          $env:JAVA_HOME_21_X64
+          git -C ci worktree add --detach D:\v\base (git -C ci rev-list --all | Where-Object { $_ -like 'e9a5ae7*' })
+          curl.exe -sSfL -o D:\v\dist.zip https://repo1.maven.org/maven2/org/wildfly/wildfly-ee-dist/35.0.1.Final/wildfly-ee-dist-35.0.1.Final.zip
+          python ci\ci\stand_in.py D:\v\dist.zip D:\v\base\engine\public D:\v\eap
+          Set-Culture ja-JP
+          New-Item HKCU:\Console -Force | Out-Null; New-ItemProperty HKCU:\Console -Name CodePage -Value 932 -PropertyType DWord -Force | Out-Null
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' | Select-Object Release, Version | Format-List
+      - name: tests
+        if: matrix.what != 'capture' && matrix.what != 'gui'
+        shell: pwsh
+        run: |
+          chcp 932 | Out-Null
+          powershell.exe -NoProfile -Command "& 'D:\v\base\tests\Run-Tests.ps1' -JdkHome '$env:JAVA_HOME_21_X64' -OldHome D:\v\eap\eap-8.1.0 -NewHome D:\v\eap\eap-8.1.9 -WorkRoot D:\v\tw -ResultDir D:\v\res-base -Group ${{ matrix.what }}" *> D:\v\tests-base.log
+          "exit=$LASTEXITCODE"
+          python ci\ci\emit.py cases D:\v\res-base
+          python ci\ci\emit.py tar D:\v\res-base D:\v\tests-base.log
+          exit 0
+      - name: capture
+        if: matrix.what == 'capture'
+        shell: pwsh
+        run: |
+          chcp 932 | Out-Null
+          powershell.exe -NoProfile -File D:\v\base\tests\New-TestWar.ps1 -OutDir D:\v\wars
+          powershell.exe -NoProfile -File ci\ci\capture.ps1 -Tool D:\v\base -Out D:\v\cap-base -Jdk $env:JAVA_HOME_21_X64 -OldHome D:\v\eap\eap-8.1.0 -NewHome D:\v\eap\eap-8.1.9 -Wars D:\v\wars
+          Remove-Item D:\v\cap-base\work -Recurse -Force
+          python ci\ci\emit.py tar D:\v\cap-base
+          exit 0
+      - name: gui
+        if: matrix.what == 'gui'
+        shell: pwsh
+        run: |
+          chcp 932 | Out-Null
+          New-Item -ItemType Directory D:\v\gw, D:\v\res-base | Out-Null
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\base\tests\Test-Gui.ps1 -JdkHome $env:JAVA_HOME_21_X64 -WorkRoot D:\v\gw -ResultDir D:\v\res-base -NoExcel *> D:\v\res-base\gui.log
+          "exit=$LASTEXITCODE"
+          python ci\ci\emit.py cases D:\v\res-base
+          python ci\ci\emit.py tar D:\v\res-base D:\v\gw\shots
+          exit 0
