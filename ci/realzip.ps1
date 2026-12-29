@@ -13,6 +13,7 @@ function Go($name, $more) {
 Go 'zip1' @('-OldZip', "$Zips\jboss-eap-8.1.0.zip", '-NewZip', "$Zips\jboss-eap-8.1.9-maven-repository.zip", '-NewManagerZip', "$Zips\jboss-eap-8.1.9-installation-manager.zip")
 Go 'zip2' @('-Mode', 'Zip', '-OldZip', "$Zips\jboss-eap-8.1.0.zip", '-NewZip', "$Zips\jboss-eap-8.1.9-maven-repository.zip", '-NewManagerZip', "$Zips\jboss-eap-8.1.9-installation-manager.zip")
 Go 'nopack' @('-OldZip', "$Zips\jboss-eap-8.1.0.zip", '-NewZip', "$Zips\no-pack-maven-repository.zip")
+Go 'est' @('-Mode', 'Estimate')
 Go 'home' @('-OldHome', $OldHome, '-NewHome', $NewHome)
 Get-ChildItem "$Out\work" | ForEach-Object { $_.Name }
 Remove-Item "$Out\work" -Recurse -Force
