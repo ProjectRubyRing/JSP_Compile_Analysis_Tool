@@ -38,6 +38,7 @@ $titles = [ordered]@{
     'Live-810' = '稼働中の EAP 8.1.0 が生成した class との照合（B）'; 'Live-819' = '稼働中の EAP 8.1.9 が生成した class との照合（B）'
     'LiveCustom-810' = '同、JSP 設定を変えた EAP 8.1.0（B）'; 'LiveCustom-819' = '同、JSP 設定を変えた EAP 8.1.9（B）'
     'Bat' = '起動用 BAT: 特殊文字を含むパス、終了コード、実行ポリシーの案内（G）'
+    'Modes-Estimate' = '推測モードと、base64 モードとの差（H）'; 'Modes-Zip' = 'EAP の zip を使うモード（I）'
     'Zip' = '配布 ZIP だけでの動作（A・G）'; 'Gui' = 'BAT のダブルクリックと画面（F・G）'; 'Excel' = 'Excel 実機での表示・印刷・修復の確認（G）'
 }
 $sum = { param($n) $t = 0; foreach ($g in $groups) { $t += $g.$n }; $t }

@@ -31,10 +31,12 @@ Add-Case 'G-gui-measured' '画面から実コンパイルした結果に、実�
 Add-Case 'G-gui-label' '参考測定であることを、画面のどのタブでも見える位置に表示する' '公開版で実測・EAP への適用は参考（JBoss EAP 製品では測定しない）' $r['参考の表示']
 if ($NoExcel) { Add-Skipped 'G-gui-excel' '「Excel を開く」で報告書が開く' 'Excel を使わない指定（-NoExcel）。Excel がある PC で、この指定なしで再実行する。期待: JspAudit_*.xlsx が開く' }
 else { Add-Case 'G-gui-excel' '「Excel を開く」で報告書が開く' $true ($r['Excel が開いた'] -like '*JspAudit_container_*') $r['Excel が開いた'] }
+$r = Drive '推測モード' @{ War = (Join-Path $in 'container.war'); Mode = '推測モード（JDK だけ。推定値）' }
+Add-Case 'H-gui' '画面で推測モードを選ぶと、JDK だけで推定し、推定値であることをどのタブでも見える位置に示す' '完了しました。/完全測定/True' "$($r['状態'])/$((Get-Unit $r.Data 'estNew' '/a.jsp').state)/$($r['参考の表示'] -like '推測モード: 大きさはすべて推定値*')" $r['参考の表示']
 $r = Drive '中止' @{ War = (Join-Path $in 'steps.war'); CancelAfter = 0.2 }
 $left = @(foreach ($l in $r.Data.lanes) { foreach ($u in $l.units) { if ($u.state -eq '未測定' -and $u.detail -like '中止*') { $u.key } } }).Count
 Add-Case 'F-gui-cancel' '画面の「中止」で止まり、途中結果と未処理数を残す' '中止しました。ここまでの結果を出力しました。/1/True' "$($r['状態'])/$($r.Excel)/$($left -gt 0)" "未処理 $left 件"
-Add-Case 'F-gui-process' '中止した後に、起動した JVM を残さない' 0 (@(Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object { $_.CommandLine -like '*jspaudit.boot.Main*' }).Count)
+Add-Case 'F-gui-process' '中止した後に、起動した JVM を残さない' 0 (@(Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object { $_.CommandLine -match 'jspaudit\.(Main|JspAuditEstimator)' }).Count)
 $r = Drive '信頼しない' @{ War = (Join-Path $in 'container.war'); Trust = 'No' }
 Add-Case 'A-gui-untrusted' '信頼確認で「いいえ」なら、コンパイルせず棚卸しだけを行う' '完了しました。/False/1' "$($r['状態'])/$($r.Data.compile)/$($r.Excel)"
 Complete-TestGroup

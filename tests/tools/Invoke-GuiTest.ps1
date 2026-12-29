@@ -11,6 +11,8 @@ param(
     [Parameter(Mandatory = $true)][string]$OutDir,
     [Parameter(Mandatory = $true)][string]$ShotDir,
     [string]$Java, [string]$OldHome, [string]$NewHome,
+    # 測定方式の表示名。省略すると、起動したときのまま（自動）
+    [string]$Mode,
     [ValidateSet('Yes', 'No', 'Checkbox')][string]$Trust = 'Yes',
     [double]$CancelAfter = 0,
     [switch]$OpenExcel,
@@ -115,6 +117,13 @@ Start-Sleep -Milliseconds 800
 Save-Shot $w '起動直後'
 Set-Text $w 'WAR' $War
 Set-Text $w '出力先' $OutDir
+if ($Mode) {
+    $box = Find-Element $w '測定方式' 'ComboBox'
+    $open = $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern); $open.Expand()
+    $item = Wait-For { Find-Element $box $Mode 'ListItem' } 10 "測定方式の選択肢 $Mode"
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $open.Collapse()
+    Save-Shot $w '測定方式'
+}
 if ($Java) { Select-Tab $w '詳細設定'; Set-Text $w 'JDK' $Java; Save-Shot $w '詳細設定' }
 Select-Tab $w '製品・既存生成物'
 if ($OldHome -or $NewHome) {

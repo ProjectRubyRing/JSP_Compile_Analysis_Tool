@@ -4,6 +4,7 @@
 .DESCRIPTION
     JDK も EAP も使わない（タグのクラスは fixtures\test-classes.jar.b64 から取り出す）。
       main.war      文字コード・取込・タグ・内部クラス・上限付近・各種エラーをまとめた WAR
+      patterns.war  スクリプトレット・JSTL・タグの書き方をいろいろ混ぜた WAR（推測モードの誤差を測る）
       steps.war     反復出力を段階的に増やし、上限の手前から超過までを並べた WAR
       empty.war     JSP がない WAR
       broken.war    途中で切れた WAR
@@ -18,7 +19,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$OutDir,
-    [string[]]$Name = @('main', 'steps', 'empty', 'broken', 'hostile', 'ear', 'container', 'hang', 'halt')
+    [string[]]$Name = @('main', 'patterns', 'steps', 'empty', 'broken', 'hostile', 'ear', 'container', 'hang', 'halt')
 )
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -259,10 +260,111 @@ function New-TrapWar([string]$Path, [string]$Tag) {
     }
 }
 
+function New-PatternsWar([string]$Path) {
+    # 推測モードの誤差を測るための、いろいろな書き方の JSP。big は決まった順に 9 種類の部品を並べる
+    New-Zip $Path {
+        param($z)
+        Add-Text $z 'WEB-INF/web.xml' '<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.0"/>'
+        Add-Text $z 'WEB-INF/tags/ui/panel.tag' @'
+<%@ tag pageEncoding="UTF-8" body-content="scriptless" dynamic-attributes="rest" %><%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ attribute name="title" required="true" %><%@ attribute name="level" type="java.lang.Integer" %><%@ attribute name="foot" fragment="true" %>
+<%@ variable name-given="inner" scope="NESTED" %><%@ variable name-given="done" scope="AT_END" %>
+<div class="p${level}"><h2>${title}</h2><c:set var="inner" value="x"/><jsp:doBody/><c:if test="${not empty foot}"><jsp:invoke fragment="foot"/></c:if></div>
+<c:forEach items="${rest}" var="e">${e.key}=${e.value}</c:forEach><c:set var="done" value="1"/>
+'@
+        Add-Text $z 'WEB-INF/tags/ui/row.tag' @'
+<%@ tag pageEncoding="UTF-8" import="java.util.*" %><%@ attribute name="items" type="java.util.List" rtexprvalue="true" %><%@ attribute name="css" %>
+<% if (items != null) { for (Object o : items) { String s = String.valueOf(o); %><tr class="<%= css %>"><td><%= s %></td></tr><% } } %>
+'@
+        Add-Text $z 'scriptlet.jsp' @'
+<%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" import="java.util.*,java.text.*,java.io.*" %>
+<%!
+  private static final String[] COLS = {"id","name","age"};
+  private static final Map<String,Integer> M = new HashMap<String,Integer>();
+  static { M.put("a", 1); M.put("b", 2); }
+  private String esc(String s) { if (s == null) return ""; StringBuilder b = new StringBuilder(); for (int i = 0; i < s.length(); i++) { char c = s.charAt(i); switch (c) { case '<': b.append("&lt;"); break; case '>': b.append("&gt;"); break; case '&': b.append("&amp;"); break; case '"': b.append("&quot;"); break; default: b.append(c); } } return b.toString(); }
+  int calc(int a, int b) throws IOException { try { return a / b; } catch (ArithmeticException e) { log("calc" + e.getMessage()); return 0; } finally { log("end"); } }
+  synchronized long sum(long[] v) { long t = 0; for (long x : v) t += x; synchronized (this) { t++; } return t; }
+%>
+<%
+  String mode = request.getParameter("mode");
+  int page1 = 0; int unused = 5; String u2 = request.getParameter("x"); long big = 100000L; double rate = 0.5; float f = 1.5f; boolean flag = false;
+  try { page1 = Integer.parseInt(request.getParameter("page")); } catch (NumberFormatException e) { page1 = 1; } 
+  SimpleDateFormat df = new SimpleDateFormat("yyyy/MM/dd");
+  List<Map<String,Object>> rows = (List<Map<String,Object>>) request.getAttribute("rows");
+  if (rows == null) { rows = new ArrayList<Map<String,Object>>(); }
+  if ("edit".equals(mode)) { flag = true; } else if ("view".equals(mode) || mode == null) { flag = false; } else { flag = !flag; }
+  switch (page1) { case 1: rate = 1; break; case 2: rate = 2; break; case 10: rate = 3; break; default: rate = 0; }
+  switch (page1) { case 1: case 100: case 5000: big++; }
+  String kind = mode == null ? "none" : mode; 
+  switch (kind) { case "a": big = 1; break; case "b": big = 2; break; case "Aa": case "BB": big = 3; break; default: big = 4; }
+  int i = 0; while (i < 10) { i++; if (i == 5) continue; if (i == 8) break; } do { i--; } while (i > 0);
+  for (Iterator<Map<String,Object>> it = rows.iterator(); it.hasNext();) { Map<String,Object> r = it.next(); 
+%>
+<tr><td><%= r.get("id") %></td><td><%= esc((String) r.get("name")) %></td><td><%= df.format(new Date()) %></td><td><%= page1 * 10 + i %></td><td><%= "a" + r.size() + "b" %></td></tr>
+<% } %>
+<% for (int k = 0; k < COLS.length; k++) { %><th><%= COLS[k] %></th><% } %>
+<% Runnable run = () -> System.out.println("x"); run.run(); Collections.sort(new ArrayList<String>(), new Comparator<String>() { public int compare(String a, String b) { return a.compareTo(b); } }); %>
+<%= flag ? "yes" : "no" %><%= big %><%= rate %><%= f %><%= 'c' %><%= calc(1, 2) %>
+<% String msg = "count=" + rows.size() + ", page=" + page1; msg += "x" + i; out.println(msg + "" + 1 + 'c' + 1.0 + null + true); int[] a = {1,2,3}; a[0] += 2; a[1]++; Integer box = i; int un = box; long l2 = un; box++; Object o = flag ? (Object) "s" : Integer.valueOf(1); if (o instanceof String && ((String) o).length() > 0) { %>S<% } %>
+<% try { new FileInputStream("x").close(); } catch (FileNotFoundException e) { out.print(e); } catch (IOException e) { throw new RuntimeException("io" + e, e); } finally { out.flush(); } %>
+<% try (StringReader sr = new StringReader("a")) { out.print(sr.read()); } %>
+<% final int c1 = 3; int c2 = c1 + 4; out.print(c2); int x = 1 << 3 | 2 & 5 ^ 1; x = ~x; x = -x; x >>>= 1; out.print(x > 3 ? x : 0); boolean z = x > 1 && !(flag || rate < 2.0); out.print(z); %>
+'@
+        Add-Text $z 'jstl.jsp' @'
+<%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %><%@ taglib prefix="fmt" uri="jakarta.tags.fmt" %><%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
+<c:set var="a" value="1"/><c:set var="b" scope="request">body text ${a}</c:set>
+<c:if test="${a == 1}"><p>one</p><c:if test="${b eq 'x'}">nest<c:out value="${a}" default="d" escapeXml="false"/></c:if></c:if>
+<c:choose><c:when test="${a > 1}">w1</c:when><c:when test="${a lt 1}">w2 <c:out value="${b}"/></c:when><c:otherwise>o</c:otherwise></c:choose>
+<c:forEach var="i" begin="1" end="10" step="2" varStatus="s"><li class="${s.index % 2 == 0 ? 'e' : 'o'}">${i} ${s.count}<c:forEach items="${i.list}" var="j">${j.name}<c:if test="${s.last}">,</c:if></c:forEach></li></c:forEach>
+<c:forTokens items="a,b" delims="," var="t">${t}</c:forTokens><c:url value="/x" var="u"><c:param name="p" value="${a}"/></c:url><a href="${u}">l</a>
+<c:remove var="a"/><c:catch var="ex">z</c:catch><c:import url="/x.html"/><c:redirect url="/y"/>
+<fmt:setLocale value="ja_JP"/><fmt:setBundle basename="m"/><fmt:message key="k"><fmt:param value="${b}"/></fmt:message><fmt:formatNumber value="${n}" pattern="#,##0" type="number" maxFractionDigits="2"/><fmt:formatDate value="${d}" pattern="yyyy/MM/dd"/><fmt:parseDate value="2020" pattern="yyyy" var="pd"/>
+${fn:length(list)} ${fn:escapeXml(param.q)} ${fn:substring(b, 0, 3)} \${raw} \#{x}
+<%@ include file="sub/inc.jspf" %>
+<jsp:include page="sub/inc2.jsp"><jsp:param name="a" value="1"/><jsp:param name="b" value="${b}"/></jsp:include><jsp:include page="<%= \"sub/\" + 1 %>" flush="true"/>
+'@
+        Add-Text $z 'sub/inc.jspf' '<p>${param.a} <%= request.getContextPath() %></p>'
+        Add-Text $z 'sub/inc2.jsp' ($Page.Replace(' %>', ' session="false" buffer="16kb" %>') + "`n<p>2</p>`n")
+        Add-Text $z 'err.jsp' ($Page.Replace(' %>', ' isErrorPage="true" %>') + "`n<%= exception.getMessage() %><% if (session.isNew()) { %>new<% } %>`n")
+        Add-Text $z 'tags.jsp' @'
+<%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
+<%@ taglib prefix="ui" tagdir="/WEB-INF/tags/ui" %><%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<ui:panel title="T" level="2" data-x="1" data-y="${v}"><jsp:attribute name="foot">f ${title}</jsp:attribute><jsp:body>in ${inner}<c:if test="${v}">q</c:if></jsp:body></ui:panel>${done}
+<ui:panel title="${t}">simple</ui:panel><ui:row items="${rows}" css="k"/><ui:row items="<%= new java.util.ArrayList() %>"/>
+<c:forEach items="${l}" var="r"><ui:panel title="${r}"><c:out value="${r}"/></ui:panel></c:forEach>
+'@
+        Add-Text $z 'doc.jspx' @'
+<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:jsp="http://java.sun.com/JSP/Page" xmlns:c="jakarta.tags.core">
+<jsp:directive.page contentType="text/html; charset=UTF-8" import="java.util.*"/><jsp:declaration>int n = 1;</jsp:declaration>
+<head><title>${t}</title></head><body class="b" id="${id}"><jsp:scriptlet>for (int i = 0; i &lt; 3; i++) {</jsp:scriptlet><p><jsp:expression>i + n</jsp:expression></p><jsp:scriptlet>}</jsp:scriptlet>
+<c:if test="${x &gt; 1}"><br/>x</c:if><c:forEach items="${l}" var="e"><td align="r">${e}</td></c:forEach><jsp:text><![CDATA[<raw> ${v}]]></jsp:text></body></html>
+'@
+        $parts = @(
+            '<tr class="r{0}"><td>項目{0}</td><td><c:out value="${{f.a{0}}}"/></td></tr>',
+            '<input type="text" name="f{0}" value="${{f.n{0}}}" size="10"/>',
+            '<c:if test="${{f.b{0} == ''1''}}"><span>選択{0}</span><c:out value="${{x}}"/></c:if>',
+            '<c:choose><c:when test="${{s{0}}}">A</c:when><c:otherwise>B{0}</c:otherwise></c:choose>',
+            '<c:forEach var="o{0}" items="${{l{0}}}"><option value="${{o{0}.id}}">${{o{0}.name}}</option></c:forEach>',
+            '<fmt:formatNumber value="${{n{0}}}" pattern="#,##0"/>',
+            '<% if ("{0}".equals(mode)) {{ total += {0}; %><b>x</b><% }} else {{ %><i><%= "n" + total %></i><% }} %>',
+            '<% for (int i{0} = 0; i{0} < 3; i{0}++) {{ String v = request.getParameter("p" + i{0}); if (v != null) {{ %><td><%= v %></td><% }} }} %>',
+            '<% try {{ total += Integer.parseInt(mode); }} catch (NumberFormatException e{0}) {{ total = 0; }} %>')
+        foreach ($count in 60, 250, 500) {
+            $b = New-Object System.Text.StringBuilder("$Page`n$Core<%@ taglib prefix=`"fmt`" uri=`"http://java.sun.com/jsp/jstl/fmt`" %>`n<% String mode = request.getParameter(`"m`"); int total = 0; %>`n")
+            for ($i = 0; $i -lt $count; $i++) { [void]$b.Append(($parts[($i * 7 + [int][Math]::Floor($i / 9)) % 9] -f $i)).Append("`n") }
+            Add-Text $z "big$count.jsp" $b.ToString()
+        }
+    }
+}
+
 foreach ($n in $Name) {
     $file = Join-Path $OutDir "$n.war"
     switch ($n) {
         'main' { New-MainWar $file }
+        'patterns' { New-PatternsWar $file }
         'steps' { New-StepsWar $file }
         'empty' { New-Zip $file { param($z) Add-Text $z 'index.html' '<html></html>'; Add-Text $z 'WEB-INF/web.xml' '<web-app/>' } }
         'broken' {

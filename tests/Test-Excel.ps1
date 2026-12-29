@@ -13,7 +13,7 @@ $wars = Join-Path $WorkRoot 'wars-excel'
 $run = @{}
 foreach ($n in 'main', 'broken', 'empty') { $run[$n] = Start-Audit @{ War = (Join-Path $wars "$n.war"); OutDir = (Join-Path $WorkRoot 'out-excel'); WorkDir = (Join-Path $WorkRoot 'work-excel'); Mode = 'Passive' } $ToolRoot }
 $books = [ordered]@{}
-foreach ($f in & (Join-Path $ToolRoot 'build\Convert-Base64.ps1') (Join-Path $ToolRoot 'samples\*.b64') -OutDir (Join-Path $WorkRoot 'samples')) { $books["サンプル $(Split-Path -Leaf $f)"] = $f }
+foreach ($f in & (Join-Path $ToolRoot 'build\Build.ps1') -Task Base64 (Join-Path $ToolRoot 'samples\*.b64') -OutDir (Join-Path $WorkRoot 'samples')) { $books["サンプル $(Split-Path -Leaf $f)"] = $f }
 $books['コンパイルなし（棚卸しのみ）'] = (Wait-Audit $run.main).Info.excel
 $books['壊れた WAR'] = (Wait-Audit $run.broken).Info.excel
 $books['JSP がない WAR'] = (Wait-Audit $run.empty).Info.excel

@@ -23,5 +23,5 @@ try {
     & (Join-Path $JdkHome 'bin\jar.exe') --create --file $jar --date=2026-01-01T00:00:00Z -C $classes .
     if ($LASTEXITCODE -ne 0) { throw 'jar が失敗しました' }
     $ErrorActionPreference = $old
-    "作成: $(& (Join-Path $root 'build\Convert-Base64.ps1') $jar -OutDir (Join-Path $PSScriptRoot 'fixtures'))"
+    "作成: $(& (Join-Path $root 'build\Build.ps1') -Task Base64 $jar -OutDir (Join-Path $PSScriptRoot 'fixtures'))"
 } finally { Remove-Item -LiteralPath $out -Recurse -Force }

@@ -65,7 +65,7 @@ foreach ($f in @(Get-ChildItem -LiteralPath $dir -Recurse -File)) { Unblock-File
 $alone = Join-Path $WorkRoot 'bat だけ'; [void][IO.Directory]::CreateDirectory($alone); Copy-Item -LiteralPath $bat -Destination $alone
 $r = Start-Bat (Join-Path $alone 'Start-JspAudit.bat') '' 'RemoteSigned' ''
 Add-Case 'G-bat-alone' 'ZIP を展開せずに実行したとき、展開を促して 4 を返す' 'True/4' "$($r.Text -like '*Extract the whole ZIP file first*')/$($r.Exit)"
-[IO.File]::Move((Join-Path $dir 'modules\JspAudit.Plan.psm1'), (Join-Path $dir 'plan.moved'))
+[IO.File]::Move((Join-Path $dir 'modules\JspAudit.Core.psm1'), (Join-Path $dir 'plan.moved'))
 $r = Start-Bat $bat '' 'RemoteSigned' ''
-Add-Case 'G-incomplete' 'ファイルが欠けているとき、画面を開かず理由を示して 4 を返す' 'True/4' "$($r.Text -like '*modules\JspAudit.Plan.psm1 がありません。ZIP をすべて展開してから*')/$($r.Exit)"
+Add-Case 'G-incomplete' 'ファイルが欠けているとき、画面を開かず理由を示して 4 を返す' 'True/4' "$($r.Text -like '*modules\JspAudit.Core.psm1 がありません。ZIP をすべて展開してから*')/$($r.Exit)"
 Complete-TestGroup

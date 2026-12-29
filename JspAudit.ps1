@@ -10,6 +10,12 @@
 .EXAMPLE
     .\JspAudit.ps1 -Cli -War app.war -TrustWar -OldHome D:\eap-8.1.0 -NewHome D:\eap-8.1.9
     両方の製品で同じ WAR をコンパイルして比較する。
+.EXAMPLE
+    .\JspAudit.ps1 -Cli -War app.war -TrustWar -OldZip D:\jboss-eap-8.1.0.zip -NewZip D:\jboss-eap-8.1.9-maven-repository.zip -NewManagerZip D:\jboss-eap-8.1.9-installation-manager.zip -Java D:\jdk-21
+    zip モード: インストールせずに、EAP の zip の中のモジュールで測定する。
+.EXAMPLE
+    .\JspAudit.ps1 -Cli -War app.war -TrustWar -Mode Estimate -Java D:\jdk-21
+    推測モード: EAP の JAR も同梱の Base64 も使わず、JDK だけで大きさを推定する（実測値ではない）。
 .NOTES
     終了コード: 0 完了（対象をすべて測定できた） / 1 完了（上限超過・失敗・部分測定・未測定がある） / 2 続行不能 / 3 中止 / 4 指定や環境の誤り / 5 この PC の制約で実行できない
 #>
@@ -20,11 +26,16 @@ param(
     [string]$OutDir,
     [string]$WorkDir,
     [string]$Java,
-    [ValidateSet('Auto', 'Product', 'Public', 'All', 'Passive')][string]$Mode = 'Auto',
+    # Base64 は Auto と同じ動き。Zip は EAP の zip、Estimate は JDK だけを使う
+    [ValidateSet('Auto', 'Base64', 'Zip', 'Estimate', 'Product', 'Public', 'All', 'Passive')][string]$Mode = 'Auto',
     [string]$OldVersion = '8.1.0',
     [string]$NewVersion = '8.1.9',
     [string]$OldHome,
     [string]$NewHome,
+    # EAP の zip。旧版は本体の zip、新版は maven-repository の zip と installation-manager の zip
+    [string]$OldZip,
+    [string]$NewZip,
+    [string]$NewManagerZip,
     [string]$OldConfig,
     [string]$NewConfig,
     [string]$OldContainer,
@@ -66,13 +77,12 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 $modules = Join-Path $PSScriptRoot 'modules'
-foreach ($m in 'JspAudit.Core.psm1', 'JspAudit.Plan.psm1') {
-    if (-not (Test-Path -LiteralPath (Join-Path $modules $m))) {
-        Write-Host "modules\$m がありません。ZIP をすべて展開してから実行してください。"
-        exit 4
-    }
-    Import-Module (Join-Path $modules $m) -Force -DisableNameChecking
+$core = Join-Path $modules 'JspAudit.Core.psm1'
+if (-not (Test-Path -LiteralPath $core)) {
+    Write-Host 'modules\JspAudit.Core.psm1 がありません。ZIP をすべて展開してから実行してください。'
+    exit 4
 }
+Import-Module $core -Force -DisableNameChecking
 $blocker = Get-JspAuditBlocker
 if ($blocker) { Write-Host $blocker; exit 5 }
 
@@ -91,7 +101,7 @@ foreach ($k in $PSBoundParameters.Keys) {
     $values[$k] = if ($v -is [switch]) { [bool]$v } else { $v }
 }
 # 相対パスは、起動したときの場所を基準に解決する
-foreach ($k in 'War', 'OutDir', 'WorkDir', 'Java', 'OldHome', 'NewHome', 'OldConfig', 'NewConfig', 'OldClasses', 'OldClassMap', 'OldLog', 'OldProvenance',
+foreach ($k in 'War', 'OutDir', 'WorkDir', 'Java', 'OldHome', 'NewHome', 'OldZip', 'NewZip', 'NewManagerZip', 'OldConfig', 'NewConfig', 'OldClasses', 'OldClassMap', 'OldLog', 'OldProvenance',
     'NewClasses', 'NewClassMap', 'NewLog', 'NewProvenance', 'AnyClasses', 'AnyClassMap', 'AnyLog') {
     if ($values.ContainsKey($k) -and $values[$k]) { $values[$k] = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($values[$k].Trim('"')) }
 }

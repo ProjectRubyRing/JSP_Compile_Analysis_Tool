@@ -1,11 +1,155 @@
+// 結果の出力: 元データと Excel の報告書
+// このファイルの中の並び（検索すると、その区画の見出しに移れる）
+//   RawData:      元データ（result.json）の出力
+//   Report:       報告書の 9 シートの組立て
+//   Xlsx:         Excel ファイル（xlsx）の書出し
+
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 
 namespace JspAudit
 {
+    // ============================================================================================
+    // RawData: 元データ（result.json）の出力
+    // ============================================================================================
+
+    /// <summary>帳票の値を再検算できるよう、計測した元データをすべて JSON に残す。</summary>
+    public sealed class RawData
+    {
+        private readonly AuditRun run;
+
+        public RawData(AuditRun run) { this.run = run; }
+
+        private static Dictionary<string, object> Map(params object[] kv)
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>(StringComparer.Ordinal);
+            for (int i = 0; i + 1 < kv.Length; i += 2) { d[(string)kv[i]] = kv[i + 1]; }
+            return d;
+        }
+
+        public void Write(string path)
+        {
+            using (StreamWriter w = new StreamWriter(path, false, new UTF8Encoding(false), 1 << 16)) { Json.Write(w, Root()); }
+        }
+
+        private Dictionary<string, object> Root()
+        {
+            Thresholds t = run.Options.Thresholds;
+            List<object> env = new List<object>();
+            foreach (KeyValuePair<string, string> e in run.Options.Environments) { env.Add(Map("name", e.Key, "value", e.Value)); }
+            return Map(
+                "schema", 1, "tool", "JspAudit", "toolVersion", run.Options.ToolVersion, "runId", run.RunId,
+                "startedAt", run.StartedAt, "finishedAt", run.FinishedAt, "mode", run.Options.ModeLabel, "compile", run.Options.Compile,
+                "limit", Thresholds.Limit,
+                "thresholds", Map("notice", t.Notice, "warning", t.Warning, "danger", t.Danger,
+                    "noticeBytes", Thresholds.MinBytes(t.Notice), "warningBytes", Thresholds.MinBytes(t.Warning), "dangerBytes", Thresholds.MinBytes(t.Danger)),
+                "environment", env, "war", War(), "warError", run.WarError, "cancelled", run.Cancelled, "notices", run.Notices,
+                "conditions", run.Conditions, "refConditions", run.RefConditions,
+                "lanes", Lanes(), "comparisons", Comparisons(), "problems", Diagnostics(run.Problems));
+        }
+
+        private object War()
+        {
+            WarInventory v = run.War;
+            if (v == null) { return null; }
+            List<object> items = new List<object>();
+            foreach (SourceItem s in v.Items)
+            {
+                items.Add(Map("id", s.Id, "container", s.Container, "path", s.EntryPath, "webPath", s.WebPath, "key", s.Key, "kind", s.Kind,
+                    "bytes", s.Length, "sha256", s.Sha256, "isPage", s.IsPage, "isTag", s.IsTag, "reason", s.UnitReason, "hiddenBy", s.HiddenBy,
+                    "bom", s.Bom, "declaredEncoding", s.DeclaredEncoding, "configEncoding", s.ConfigEncoding, "notes", s.Notes));
+            }
+            List<object> passive = new List<object>();
+            foreach (IncludeRel r in v.Passive) { passive.Add(Include(r)); }
+            return Map("path", v.OriginalPath, "name", v.FileName, "bytes", v.Size, "sha256", v.Sha256, "lastWrite", v.LastWrite, "entries", v.EntryCount,
+                "unchanged", run.WarUnchanged, "webXmlVersion", v.Web.Version, "items", items, "passiveIncludes", passive);
+        }
+
+        private static object Include(IncludeRel r)
+        {
+            return Map("kind", r.Kind, "unit", r.Unit, "parent", r.Parent, "line", r.Line, "spec", r.Spec, "child", r.Child, "resolution", r.Resolution,
+                "basis", r.Basis, "note", r.Note, "count", r.Count, "bytesInMaxMethod", r.Bytes);
+        }
+
+        private static List<object> Diagnostics(List<Diagnostic> l)
+        {
+            List<object> o = new List<object>();
+            foreach (Diagnostic d in l)
+            {
+                o.Add(Map("lane", d.LaneId, "unit", d.UnitKey, "phase", d.Phase, "id", d.Id, "category", d.Category, "method", d.Method, "message", d.Message,
+                    "javaFile", d.JavaFile, "javaLine", d.JavaLine, "jspFile", d.JspFile, "jspLine", d.JspLine, "lineBasis", d.LineBasis, "advice", d.Advice, "log", d.LogPath));
+            }
+            return o;
+        }
+
+        private List<object> Lanes()
+        {
+            List<object> o = new List<object>();
+            foreach (Lane l in run.Lanes)
+            {
+                List<object> settings = new List<object>();
+                foreach (Setting s in l.Settings) { settings.Add(Map("name", s.Name, "raw", s.Raw, "value", s.Value, "origin", s.Origin, "applied", s.Applied, "note", s.Note)); }
+                List<string> keys = new List<string>(l.Units.Keys);
+                keys.Sort(StringComparer.Ordinal);
+                List<object> units = new List<object>();
+                foreach (string k in keys) { units.Add(Unit(l.Units[k])); }
+                o.Add(Map("id", l.Id, "title", l.Title, "kind", l.Kind, "side", l.Side, "method", l.Method, "basis", l.Basis, "requested", l.Requested,
+                    "status", l.Status, "statusReason", l.StatusReason, "seconds", Math.Round(l.Elapsed.TotalSeconds, 1), "java", l.JavaExe, "stage", l.Stage,
+                    "eapHome", l.Eap == null ? null : l.Eap.Home, "eapVersion", l.Eap == null ? null : l.Eap.Version,
+                    "moduleRoots", l.ModuleRoots, "extraJars", l.ExtraJars, "extraModules", l.ExtraModules, "systemProperties", l.SystemProperties,
+                    "settings", settings, "evidence", l.Evidence, "warnings", l.Warnings, "engine", l.Engine, "options", l.Options, "jspFileOptions", l.JspFileOptions, "webapp", l.WebApp, "units", units));
+            }
+            return o;
+        }
+
+        private static object Unit(UnitResult u)
+        {
+            List<object> classes = new List<object>();
+            foreach (ClassRecord c in u.Classes)
+            {
+                List<object> methods = new List<object>();
+                if (c.Parsed)
+                {
+                    foreach (MethodInfo m in c.File.Methods) { methods.Add(Map("name", m.Name, "descriptor", m.Descriptor, "codeLength", m.CodeLength)); }
+                }
+                classes.Add(Map("id", c.Id, "name", c.Name, "role", c.Role, "file", c.FilePath, "bytes", c.Bytes, "sha256", c.Sha256, "stage", c.Stage, "basis", c.Basis,
+                    "parseState", c.ParseState, "parseError", c.ParseError, "majorVersion", c.Parsed ? (object)c.File.Major : null,
+                    "smapBytes", c.Parsed ? (object)c.File.SmapBytes : null, "methods", methods));
+            }
+            List<object> includes = new List<object>();
+            foreach (IncludeRel r in u.Includes) { includes.Add(Include(r)); }
+            List<object> parts = new List<object>();
+            foreach (Contribution c in u.Contributions) { parts.Add(Map("file", c.File, "bytes", c.Bytes)); }
+            return Map("key", u.Key, "isTag", u.IsTag, "state", u.State, "level", u.Level, "detail", u.Detail, "class", u.Fqcn,
+                "mainBytes", u.MainBytes, "totalBytes", u.TotalBytes, "classCount", u.Classes.Count, "jspService", u.ServiceBytes, "max", u.Max, "remaining", u.Remaining,
+                "maxClass", u.MaxClass == null ? null : u.MaxClass.Name, "maxMethod", u.MaxMethod == null ? null : u.MaxMethod.Name, "maxDescriptor", u.MaxMethod == null ? null : u.MaxMethod.Descriptor,
+                "maxTies", u.MaxTies, "area", u.Area, "failedTag", u.FailedTag, "ms", u.Millis, "contributions", parts, "includes", includes,
+                "diagnostics", Diagnostics(u.Diagnostics), "classes", classes);
+        }
+
+        private List<object> Comparisons()
+        {
+            List<object> o = new List<object>();
+            foreach (Comparison c in run.Comparisons)
+            {
+                o.Add(Map("source", c.Source.Id, "key", c.Key, "comparable", c.Comparable, "note", c.CompareNote, "diffMainBytes", c.DiffMain, "diffJspService", c.DiffService,
+                    "diffMax", c.DiffMax, "maxMoved", c.MaxMoved, "priority", c.Priority, "priorityLabel", c.PriorityLabel, "reason", c.Reason,
+                    "refComparable", c.RefComparable, "refDiffMax", c.RefDiffMax, "refPriority", c.RefPriority, "refPriorityLabel", c.RefPriorityLabel, "refReason", c.RefReason));
+            }
+            return o;
+        }
+    }
+
+    // ============================================================================================
+    // Report: 報告書の 9 シートの組立て
+    // ============================================================================================
+
     /// <summary>計測結果を 9 シートの帳票にする。データ部でも概要でもセル結合は使わない。</summary>
     public sealed class Report
     {
@@ -40,6 +184,11 @@ namespace JspAudit
         private List<Comparison> refRanked;
         private bool product;
         private bool reference;
+        /// <summary>参考の列が推測モードの値か（そうでなければ公開版の実測）。</summary>
+        private bool estimate;
+        /// <summary>参考の列の呼び名と、その値の性質を示す一文。</summary>
+        private string refName = "公開版";
+        private string refNote = "公開版の値は「公開版で実測・EAP への適用は参考」。";
         private readonly string ov;
         private readonly string nv;
 
@@ -57,6 +206,12 @@ namespace JspAudit
         {
             product = Ran(run.OldLane) || Ran(run.NewLane) || run.Lanes.Exists(delegate(Lane l) { return l.Kind == Lane.Existing && l.Side.Length > 0; });
             reference = Ran(run.RefOldLane) || Ran(run.RefNewLane);
+            estimate = (run.RefOldLane ?? run.RefNewLane) != null && (run.RefOldLane ?? run.RefNewLane).Kind == Lane.Estimate;
+            if (estimate)
+            {
+                refName = "推測モード";
+                refNote = "大きさはすべて推定値（javac で再現した近い値）で、Jastow・ECJ で測った値ではない。";
+            }
             ranked = new List<Comparison>(run.Comparisons);
             ranked.Sort(delegate(Comparison a, Comparison b) { return Comparer.Order(a.Priority, Tie(a), a.Key, b.Priority, Tie(b), b.Key); });
             refRanked = new List<Comparison>(run.Comparisons);
@@ -148,7 +303,7 @@ namespace JspAudit
             CellStyle n = CellStyle.Default;
             n.Color = Mid;
             s.Begin();
-            s.Text(note + (reference && s.Name != S9 ? "　公開版の値は「公開版で実測・EAP への適用は参考」。" : ""), n);
+            s.Text(note + (reference && s.Name != S9 ? "　" + refNote : ""), n);
             s.End(14);
             CellStyle g = Head();
             g.Fill = Mid;
@@ -270,11 +425,11 @@ namespace JspAudit
             CellStyle b = p.AsBold();
             Lines(s, "WAR: " + Path.GetFileName(run.Options.WarPath) + "　調査日時: " + run.StartedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "　実行 ID: " + run.RunId, p, 0);
 
-            if (!product && reference) { Section(s, "公開版による参考測定（JBoss EAP 製品では測定していない）"); }
+            if (!product && reference) { Section(s, estimate ? "推測モードによる推定（JBoss EAP のコンパイラでは測定していない）" : "公開版による参考測定（JBoss EAP 製品では測定していない）"); }
             else { Section(s, "測定方式と比較可否"); }
             Lines(s, "測定方式: " + (run.Options.ModeLabel ?? "—"), b, 0);
             Lines(s, "比較可否: " + Comparability(), p, 0);
-            if (reference) { Lines(s, "公開版の値は「公開版で実測・EAP への適用は参考」。製品の欄には転記していない。", p, 0); }
+            if (reference) { Lines(s, refNote + (estimate ? "上限に近い JSP は、base64 モードか zip モード、EAP_HOME で測り直す。" : "") + "製品の欄には転記していない。", estimate ? b : p, 0); }
             foreach (string n in run.Notices) { Lines(s, "注意: " + n, b, 0); }
             if (run.WarError != null) { Lines(s, "WAR を開けないため、何も測定していない: " + run.WarError, b, 0); }
             if (run.Cancelled) { Lines(s, "この結果は途中で中止したもの。未処理の件数は下の集計の「未測定」を参照。", b, 0); }
@@ -288,7 +443,7 @@ namespace JspAudit
             Section(s, "測定方式別の集計（各行の状態は排他で、合計は対象数に一致。完全測定率 = 完全測定 ÷ 対象数）");
             Totals(s);
 
-            Section(s, "残りが少ない順（成功した JSP の上位 10 件" + (!product && reference ? "。公開版の値による参考" : "") + "）");
+            Section(s, "残りが少ない順（成功した JSP の上位 10 件" + (!product && reference ? "。" + refName + "の値による参考" : "") + "）");
             Top10(s);
 
             Section(s, "対象と判定基準");
@@ -315,7 +470,7 @@ namespace JspAudit
             }
             string head = "製品どうしは比較不能" + (why.Count == 0 ? "（両版で成功した JSP がない）" : "（" + string.Join("、", why.ToArray()) + "）");
             int r = run.Comparisons.FindAll(delegate(Comparison c) { return c.RefComparable; }).Count;
-            return head + (r > 0 ? "。公開版どうしの参考差は " + r + " 件で計算" : "");
+            return head + (r > 0 ? "。" + refName + "どうしの参考差は " + r + " 件で計算" : "");
         }
 
         private void FirstLook(Sheet s, CellStyle p, CellStyle b)
@@ -358,7 +513,7 @@ namespace JspAudit
             if (both) { Lines(s, x.Count == 0 ? "0 件（両版で測定した範囲）。" : x.Count + " 件: " + Paths(x, 3) + "。" + LaneRunner.OneLine(x[0].Reason), p, 1); }
             else { Lines(s, "製品 " + ov + " と " + nv + " の両方の測定がないため、判定できない。", p, 1); }
             List<Comparison> rx = refRanked.FindAll(delegate(Comparison c) { return c.RefPriority == Comparer.NewlyTooLong; });
-            if (!both && Side(run.RefOldLane) && Side(run.RefNewLane)) { Lines(s, "参考（公開版どうし）: " + (rx.Count == 0 ? "0 件。" : rx.Count + " 件: " + Paths(rx, 3)), p, 1); }
+            if (!both && Side(run.RefOldLane) && Side(run.RefNewLane)) { Lines(s, "参考（" + refName + "どうし）: " + (rx.Count == 0 ? "0 件。" : rx.Count + " 件: " + Paths(rx, 3)), p, 1); }
 
             // 2
             Lines(s, "2. 成功した中で上限に近い JSP と、版による増減", b, 0);
@@ -370,9 +525,9 @@ namespace JspAudit
             Lines(s, AreaSummary(), p, 1);
 
             // 4
-            Lines(s, "4. 製品がない場合に、実環境で優先して再確認する JSP（公開版の結果による参考順位）", b, 0);
+            Lines(s, "4. 製品がない場合に、実環境で優先して再確認する JSP（" + refName + "の結果による参考順位）", b, 0);
             List<Comparison> r4 = refRanked.FindAll(delegate(Comparison c) { return c.RefPriority >= 1 && c.RefPriority <= 4; });
-            Lines(s, !reference ? "公開版による測定をしていない。" : (r4.Count == 0 ? "公開版で注意以上の JSP はない。" : r4.Count + " 件: " + Paths(r4, 3) + "（03_優先調査の「参考」を参照）"), p, 1);
+            Lines(s, !reference ? "公開版による測定をしていない。" : (r4.Count == 0 ? refName + "で注意以上の JSP はない。" : r4.Count + " 件: " + Paths(r4, 3) + "（03_優先調査の「参考」を参照）"), p, 1);
 
             // 5
             Lines(s, "5. 測れなかったものと、再測定に必要なもの", b, 0);
@@ -383,7 +538,7 @@ namespace JspAudit
 
         private string NearSummary(List<Comparison> l, bool r)
         {
-            string head = r ? "参考（公開版）: " : (product ? "製品: " : "");
+            string head = r ? "参考（" + refName + "）: " : (product ? "製品: " : "");
             if (!r && !product) { return "製品での測定がない。"; }
             int danger = 0, warn = 0, notice = 0;
             UnitResult min = null;
@@ -682,7 +837,7 @@ namespace JspAudit
 
         /// <summary>
         /// 列グループの先頭列だけを常に表示し、残りを開閉できるようにする。
-        /// 製品の測定がなく公開版だけのときは、参考の列を左へ寄せる。
+        /// 製品の測定がなく公開版か推測モードだけのときは、参考の列を左へ寄せる。
         /// </summary>
         private void CompareSheet()
         {
@@ -695,7 +850,7 @@ namespace JspAudit
             };
             string[] side = { "計測状態", "危険度", "最大メソッド M", "残り", "_jspService", "主 class 全体", "最大メソッドの場所" };
             double[] sideW = { 13, 9, 10, 9, 11, 10.5, 32 };
-            string refTitle = "参考: 公開版（製品の値ではない）";
+            string refTitle = estimate ? "推定値: 推測モード（実際のコンパイラの値ではない）" : "参考: 公開版（製品の値ではない）";
             Action judge = delegate { group("判定（製品 " + ov + " → " + nv + "）", new string[] { "優先区分", "新−旧 最大メソッド", "新 残り", "判定理由" }, new double[] { 15, 10.5, 9, 40 }); };
             Action refs = delegate
             {
@@ -768,7 +923,7 @@ namespace JspAudit
             Sheet s = book.Add(S3);
             s.Col("区分", 9).Col("順位", 5.5).Col("対象パス", 36).Col("優先区分", 14).Col("調査理由", 46).Col("測定方式", 18).Col("該当メソッド", 32)
                 .Col("箇所", 15).Col("最大 M", 9.5).Col("残り", 8.5).Col("主な取込元（最大メソッド内の命令 bytes・参考）", 40).Col("次に確認する箇所", 46);
-            Header(s, "製品版・参考（公開版）・要確認を分けて順位を付けた。残りは「追記できる JSP の文字数」ではない。", null, 3);
+            Header(s, "製品版・参考（" + refName + "）・要確認を分けて順位を付けた。残りは「追記できる JSP の文字数」ではない。", null, 3);
             int n = 0;
             n += Rows03(s, "製品版", ranked, false, n);
             n += Rows03(s, "参考", refRanked, true, n);
@@ -1265,7 +1420,7 @@ namespace JspAudit
                 foreach (string n in run.War.Web.Notes) { row("WAR", "再現していない指定", n, null); }
             }
             row("版間の条件差", "製品 " + ov + " → " + nv, run.Conditions, "差の原因を 1 つに決めるための根拠ではない");
-            row("版間の条件差", "公開版 8.1.0 対応 → 8.1.9 対応", run.RefConditions, "参考");
+            row("版間の条件差", refName + " 8.1.0 対応 → 8.1.9 対応", run.RefConditions, "参考");
             foreach (Lane l in run.Lanes) { LaneRows(l, row); }
             foreach (string u in run.Options.Unconfirmed) { row("未確認事項", "—", u, null); }
         }
@@ -1282,13 +1437,14 @@ namespace JspAudit
             {
                 Dictionary<string, object> j = Json.Obj(Json.Get(l.Engine, "java"));
                 row(t, "JDK", Json.Str(j, "runtime") + "（" + Json.Str(j, "vendor") + "、" + Json.Str(j, "vm") + "）", Json.Str(j, "home"));
-                row(t, "Jastow／ECJ／Undertow", l.JastowVersion + "／" + l.EcjVersion + "／" + Json.Str(l.Engine, "undertowVersion"), "実際に読み込んだクラスが返した版");
+                if (l.Kind == Lane.Estimate) { row(t, "推定に使ったもの", "JDK の javac と、engine\\estimate にある API の宣言", "Jastow・ECJ・Undertow・EAP の JAR は読み込んでいない"); }
+                else { row(t, "Jastow／ECJ／Undertow", l.JastowVersion + "／" + l.EcjVersion + "／" + Json.Str(l.Engine, "undertowVersion"), "実際に読み込んだクラスが返した版"); }
                 foreach (object o in Json.List(l.Engine, "classes"))
                 {
                     Dictionary<string, object> c = Json.Obj(o);
                     row(t, "読込み元: " + Json.Str(c, "role"), Json.Str(c, "error") ?? Json.Str(c, "jar"), Json.Str(c, "class") + "　" + (Json.Str(c, "Implementation-Version") ?? Json.Str(c, "Bundle-Version")) + "　SHA-256 " + Json.Str(c, "sha256"));
                 }
-                row(t, "実効モジュールパス", Json.Str(l.Engine, "moduleFinder"), "JBoss Modules がレイヤー・アドオン・オーバーレイを解決した結果");
+                if (l.Kind != Lane.Estimate) { row(t, "実効モジュールパス", Json.Str(l.Engine, "moduleFinder"), "JBoss Modules がレイヤー・アドオン・オーバーレイを解決した結果"); }
             }
             foreach (Setting s in l.Settings)
             {
@@ -1312,6 +1468,602 @@ namespace JspAudit
             foreach (string p in l.ExtraModules) { row(t, "追加モジュール", p, null); }
             if (l.WebApp != null) { row(t, "Servlet の版（JSP の既定動作に影響）", Json.Str(l.WebApp, "servletVersion"), Json.Str(l.WebApp, "versionBasis")); }
             if (l.Stage != null) { row(t, "計測した段階", l.Stage, null); }
+        }
+    }
+
+    // ============================================================================================
+    // Xlsx: Excel ファイル（xlsx）の書出し
+    // ============================================================================================
+
+    /// <summary>セルの見た目。色は白・黒・灰だけを使う。</summary>
+    public struct CellStyle : IEquatable<CellStyle>
+    {
+        public string Fill;      // RRGGBB。null は塗りなし
+        public string Color;     // 文字色
+        public bool Bold;
+        public bool Underline;
+        public double Size;
+        public string Format;    // 表示形式。null は標準、"@" は文字列
+        public char H;           // l c r
+        public char V;           // t c
+        public bool Wrap;
+        public string Border;    // 罫線色。null は罫線なし
+        public int Indent;
+
+        public static CellStyle Default
+        {
+            get
+            {
+                CellStyle s = new CellStyle();
+                s.Color = "000000";
+                s.Size = 9;
+                s.H = 'l';
+                s.V = 't';
+                return s;
+            }
+        }
+
+        public CellStyle With(string fill) { CellStyle s = this; s.Fill = fill; return s; }
+        public CellStyle AsBold() { CellStyle s = this; s.Bold = true; return s; }
+        public CellStyle As(string format, char h) { CellStyle s = this; s.Format = format; s.H = h; s.Wrap = false; return s; }
+        public CellStyle Link() { CellStyle s = this; s.Underline = true; return s; }
+
+        public bool Equals(CellStyle o)
+        {
+            return Fill == o.Fill && Color == o.Color && Bold == o.Bold && Underline == o.Underline && Size == o.Size && Format == o.Format
+                && H == o.H && V == o.V && Wrap == o.Wrap && Border == o.Border && Indent == o.Indent;
+        }
+
+        public override bool Equals(object o) { return o is CellStyle && Equals((CellStyle)o); }
+
+        public override int GetHashCode()
+        {
+            int h = (Fill ?? "").GetHashCode() * 31 + (Color ?? "").GetHashCode();
+            h = h * 31 + (Format ?? "").GetHashCode();
+            h = h * 31 + (Border ?? "").GetHashCode();
+            return h * 31 + (Bold ? 1 : 0) + (Underline ? 2 : 0) + (Wrap ? 4 : 0) + H * 8 + V * 1024 + (int)(Size * 10) + Indent * 7;
+        }
+    }
+
+    /// <summary>Meiryo UI の文字幅を測り、折返し後の行数と行高を見積もる。</summary>
+    public sealed class TextMeasure : IDisposable
+    {
+        public const string FontName = "Meiryo UI";
+        private readonly Bitmap bitmap = new Bitmap(1, 1);
+        private readonly Graphics g;
+        private readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+        private readonly Dictionary<string, Dictionary<char, float>> widths = new Dictionary<string, Dictionary<char, float>>();
+        private readonly bool available;
+        private readonly StringFormat format = new StringFormat(StringFormat.GenericTypographic);
+
+        public TextMeasure()
+        {
+            g = Graphics.FromImage(bitmap);
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            format.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+            using (Font f = new Font(FontName, 9f)) { available = string.Equals(f.Name, FontName, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        public void Dispose()
+        {
+            foreach (Font f in fonts.Values) { f.Dispose(); }
+            format.Dispose();
+            g.Dispose();
+            bitmap.Dispose();
+        }
+
+        private float CharWidth(char c, double size, bool bold)
+        {
+            string key = size.ToString("R", CultureInfo.InvariantCulture) + (bold ? "b" : "");
+            Dictionary<char, float> d;
+            if (!widths.TryGetValue(key, out d)) { widths[key] = d = new Dictionary<char, float>(); }
+            float w;
+            if (d.TryGetValue(c, out w)) { return w; }
+            float em = (float)(size * 96 / 72);
+            if (!available) { w = c < 0x2E80 && !(c >= 0x2000 && c < 0x2C00) ? em * 0.62f : em * 1.02f; }
+            else
+            {
+                Font f;
+                if (!fonts.TryGetValue(key, out f)) { fonts[key] = f = new Font(FontName, em, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
+                w = g.MeasureString(c.ToString(), f, 1000, format).Width;
+            }
+            d[c] = w;
+            return w;
+        }
+
+        public float Width(string s, double size, bool bold)
+        {
+            float w = 0;
+            foreach (char c in s) { w += CharWidth(c, size, bold); }
+            return w;
+        }
+
+        /// <summary>
+        /// 列幅（Excel の単位）で折り返したときの行数。Excel と同じく英数字の語は途中で切らず、次の行へ送る。
+        /// 印刷時は文字が広がるため余裕を見る。
+        /// </summary>
+        public int Lines(string s, double columnWidth, double size, bool bold)
+        {
+            double usable = Math.Max(10, columnWidth * 7 - 4);
+            int lines = 0;
+            foreach (string p in s.Replace("\r\n", "\n").Split('\n'))
+            {
+                double x = 0;
+                int n = 1;
+                int i = 0;
+                while (i < p.Length)
+                {
+                    int end = i + 1;
+                    if (p[i] > ' ' && p[i] < 0x7F) { while (end < p.Length && p[end] > ' ' && p[end] < 0x7F) { end++; } }
+                    double w = 0;
+                    for (int k = i; k < end; k++) { w += CharWidth(p[k], size, bold) * 1.10; }
+                    if (w > usable)
+                    {
+                        // 1 行に収まらない長い語は、文字単位で切れる
+                        if (x > 0) { n++; x = 0; }
+                        for (int k = i; k < end; k++)
+                        {
+                            double c = CharWidth(p[k], size, bold) * 1.10;
+                            if (x + c > usable && x > 0) { n++; x = 0; }
+                            x += c;
+                        }
+                    }
+                    else
+                    {
+                        if (x + w > usable && x > 0) { n++; x = 0; }
+                        x += w;
+                    }
+                    i = end;
+                }
+                lines += n;
+            }
+            return lines;
+        }
+
+        public static double LineHeight(double size) { return size * 1.45; }
+    }
+
+    /// <summary>シート 1 枚。行を追加するたびに一時ファイルへ書き出すので、行数が多くてもメモリを使い切らない。</summary>
+    public sealed class Sheet
+    {
+        public const int MaxRows = 1048576;
+        public const int MaxLinks = 60000;
+
+        public sealed class Column
+        {
+            public double Width;
+            public int Outline;
+            public string Header;
+        }
+
+        public readonly string Name;
+        public readonly List<Column> Columns = new List<Column>();
+        public int FreezeRow;
+        public int FreezeCol;
+        public int HeaderRow;
+        public bool Filter;
+        public bool Landscape = true;
+        public bool FitOnePage;
+        public bool FitWidth = true;
+        public int Scale = 100;
+        public List<int> ColumnBreaks = new List<int>();
+        public int TitleCols;
+        public string FooterNote;
+        public int RowCount { get { return row; } }
+        public int CellCount;
+        public readonly List<string[]> Links = new List<string[]>();
+
+        internal readonly string TempFile;
+        private readonly StreamWriter w;
+        private readonly Workbook book;
+        private int row;
+        private int col;
+        private StringBuilder cells;
+
+        internal Sheet(Workbook book, string name, string temp)
+        {
+            this.book = book;
+            Name = name;
+            TempFile = temp;
+            w = new StreamWriter(temp, false, new UTF8Encoding(false), 1 << 16);
+        }
+
+        internal void Close() { w.Dispose(); }
+
+        public Sheet Col(string header, double width) { return Col(header, width, 0); }
+
+        public Sheet Col(string header, double width, int outline)
+        {
+            Column c = new Column();
+            c.Header = header;
+            c.Width = width;
+            c.Outline = outline;
+            Columns.Add(c);
+            return this;
+        }
+
+        /// <summary>
+        /// 読める大きさ（scale %）を保ったまま A4 横に分割する。見出し列は各ページに繰り返されるので、その幅も見込む。
+        /// 1 ページに収まるときは改ページを入れない。
+        /// </summary>
+        public void Paginate(int scale)
+        {
+            FitWidth = false;
+            Scale = scale;
+            ColumnBreaks.Clear();
+            // A4 横の印字幅は、Meiryo UI・倍率 68% の実測で列幅の合計およそ 204 文字分。端数で 1 列だけこぼれないよう少し余裕を取る
+            double usable = 202.0 * 68 / scale;
+            double title = 0;
+            for (int i = 0; i < TitleCols; i++) { title += Columns[i].Width; }
+            double x = title;
+            for (int i = TitleCols; i < Columns.Count; i++)
+            {
+                double w = Columns[i].Width;
+                if (x + w > usable && x > title) { ColumnBreaks.Add(i); x = title; }
+                x += w;
+            }
+        }
+
+        public static string Letter(int c)
+        {
+            string s = "";
+            while (c > 0) { s = (char)('A' + (c - 1) % 26) + s; c = (c - 1) / 26; }
+            return s;
+        }
+
+        public int Begin()
+        {
+            row++;
+            col = 0;
+            cells = new StringBuilder();
+            return row;
+        }
+
+        public void Skip() { col++; }
+
+        public void Blank(CellStyle s)
+        {
+            col++;
+            cells.Append("<c r=\"").Append(Letter(col)).Append(row).Append("\" s=\"").Append(book.StyleId(s)).Append("\"/>");
+            CellCount++;
+        }
+
+        /// <summary>文字列。外部由来の値も必ず文字列型で書き、数式としては解釈させない。</summary>
+        public void Text(string value, CellStyle s)
+        {
+            if (string.IsNullOrEmpty(value)) { Blank(s); return; }
+            col++;
+            char f = value[0];
+            bool quote = f == '=' || f == '+' || f == '-' || f == '@';
+            cells.Append("<c r=\"").Append(Letter(col)).Append(row).Append("\" s=\"").Append(book.StyleId(s, quote)).Append("\" t=\"s\"><v>")
+                .Append(book.StringId(value)).Append("</v></c>");
+            CellCount++;
+        }
+
+        public void Number(double? value, CellStyle s)
+        {
+            if (!value.HasValue) { Blank(s); return; }
+            col++;
+            cells.Append("<c r=\"").Append(Letter(col)).Append(row).Append("\" s=\"").Append(book.StyleId(s)).Append("\"><v>")
+                .Append(value.Value.ToString("R", CultureInfo.InvariantCulture)).Append("</v></c>");
+            CellCount++;
+        }
+
+        /// <summary>同じブックの中へのリンクを、直前に書いたセルに付ける。</summary>
+        public void Link(string sheet, string cell)
+        {
+            if (Links.Count >= MaxLinks) { return; }
+            Links.Add(new string[] { Letter(col) + row.ToString(CultureInfo.InvariantCulture), "'" + sheet.Replace("'", "''") + "'!" + cell });
+        }
+
+        public void End(double height)
+        {
+            if (row > MaxRows) { throw new InvalidOperationException("Excel の行数上限を超えた: " + Name); }
+            w.Write("<row r=\"");
+            w.Write(row.ToString(CultureInfo.InvariantCulture));
+            if (height > 0)
+            {
+                w.Write("\" ht=\"");
+                w.Write(Math.Min(409, Math.Round(height, 2)).ToString("R", CultureInfo.InvariantCulture));
+                w.Write("\" customHeight=\"1");
+            }
+            w.Write("\">");
+            w.Write(cells.ToString());
+            w.Write("</row>");
+            cells = null;
+        }
+    }
+
+    /// <summary>マクロなしの .xlsx を Open XML で直接作る。</summary>
+    public sealed class Workbook : IDisposable
+    {
+        public const int MaxCellChars = 32767;
+        private readonly string tempDir;
+        private readonly List<Sheet> sheets = new List<Sheet>();
+        private readonly Dictionary<string, int> stringIds = new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly List<string> strings = new List<string>();
+        private long stringRefs;
+        private readonly Dictionary<CellStyle, int> styleIds = new Dictionary<CellStyle, int>();
+        private readonly List<KeyValuePair<CellStyle, bool>> styles = new List<KeyValuePair<CellStyle, bool>>();
+        private readonly Dictionary<CellStyle, int> quotedIds = new Dictionary<CellStyle, int>();
+        public readonly TextMeasure Measure = new TextMeasure();
+        public string Title = "";
+        public int Truncated;
+
+        public Workbook(string tempDir)
+        {
+            this.tempDir = tempDir;
+            Directory.CreateDirectory(tempDir);
+            StyleId(CellStyle.Default);
+        }
+
+        public List<Sheet> Sheets { get { return sheets; } }
+
+        public Sheet Add(string name)
+        {
+            foreach (Sheet s in sheets) { if (string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) { throw new ArgumentException("シート名が重複: " + name); } }
+            Sheet n = new Sheet(this, name, Path.Combine(tempDir, "sheet" + (sheets.Count + 1) + ".tmp"));
+            sheets.Add(n);
+            return n;
+        }
+
+        public void Dispose() { Measure.Dispose(); }
+
+        internal int StyleId(CellStyle s) { return StyleId(s, false); }
+
+        internal int StyleId(CellStyle s, bool quote)
+        {
+            Dictionary<CellStyle, int> d = quote ? quotedIds : styleIds;
+            int id;
+            if (!d.TryGetValue(s, out id)) { d[s] = id = styles.Count; styles.Add(new KeyValuePair<CellStyle, bool>(s, quote)); }
+            return id;
+        }
+
+        internal int StringId(string s)
+        {
+            stringRefs++;
+            if (s.Length > MaxCellChars)
+            {
+                const string mark = "\n…（長いため省略。全文はデータ JSON とログを参照）";
+                int cut = MaxCellChars - mark.Length;
+                if (char.IsHighSurrogate(s[cut - 1])) { cut--; }
+                s = s.Substring(0, cut) + mark;
+                Truncated++;
+            }
+            int id;
+            if (!stringIds.TryGetValue(s, out id)) { stringIds[s] = id = strings.Count; strings.Add(s); }
+            return id;
+        }
+
+        /// <summary>XML に書けない文字を Open XML の _xHHHH_ 表記に変える。改行は LF に揃える。</summary>
+        public static string Escape(string s)
+        {
+            StringBuilder b = new StringBuilder(s.Length + 16);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                switch (c)
+                {
+                    case '&': b.Append("&amp;"); continue;
+                    case '<': b.Append("&lt;"); continue;
+                    case '>': b.Append("&gt;"); continue;
+                    case '"': b.Append("&quot;"); continue;
+                    case '\r': if (i + 1 < s.Length && s[i + 1] == '\n') { continue; } b.Append('\n'); continue;
+                    case '\n': case '\t': b.Append(c); continue;
+                    default: break;
+                }
+                if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { b.Append(c).Append(s[++i]); continue; }
+                if (c < 0x20 || c >= 0xFFFE || char.IsSurrogate(c)) { b.Append("_x").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture)).Append('_'); continue; }
+                // 元の文字列に「_x0041_」のような並びがあると制御文字の表記と解釈されるため、先頭の _ を退避する
+                if (c == '_' && i + 6 < s.Length && s[i + 1] == 'x' && s[i + 6] == '_' && Hex(s, i + 2)) { b.Append("_x005F_"); continue; }
+                b.Append(c);
+            }
+            return b.ToString();
+        }
+
+        private static bool Hex(string s, int at)
+        {
+            for (int i = 0; i < 4; i++) { if (!Uri.IsHexDigit(s[at + i])) { return false; } }
+            return true;
+        }
+
+        public void Save(string path)
+        {
+            foreach (Sheet s in sheets) { s.Close(); }
+            string part = path + ".part";
+            using (FileStream f = new FileStream(part, FileMode.Create, FileAccess.Write))
+            using (ZipArchive z = new ZipArchive(f, ZipArchiveMode.Create))
+            {
+                Put(z, "[Content_Types].xml", ContentTypes());
+                Put(z, "_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/>"
+                    + "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>"
+                    + "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties\" Target=\"docProps/app.xml\"/></Relationships>");
+                Put(z, "docProps/core.xml", "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:title>"
+                    + Escape(Title) + "</dc:title><dc:creator>JspAudit</dc:creator><dcterms:created xsi:type=\"dcterms:W3CDTF\">" + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture) + "</dcterms:created></cp:coreProperties>");
+                Put(z, "docProps/app.xml", "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>JspAudit</Application></Properties>");
+                Put(z, "xl/workbook.xml", WorkbookXml());
+                StringBuilder rels = new StringBuilder("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
+                for (int i = 1; i <= sheets.Count; i++)
+                {
+                    rels.Append("<Relationship Id=\"rId").Append(i).Append("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet").Append(i).Append(".xml\"/>");
+                }
+                rels.Append("<Relationship Id=\"rId").Append(sheets.Count + 1).Append("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>");
+                rels.Append("<Relationship Id=\"rId").Append(sheets.Count + 2).Append("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/></Relationships>");
+                Put(z, "xl/_rels/workbook.xml.rels", rels.ToString());
+                Put(z, "xl/styles.xml", StylesXml());
+                WriteStrings(z);
+                for (int i = 0; i < sheets.Count; i++) { WriteSheet(z, i); }
+            }
+            File.Move(part, path);
+            foreach (Sheet s in sheets) { File.Delete(s.TempFile); }
+        }
+
+        private const string Head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+
+        private static void Put(ZipArchive z, string name, string xml)
+        {
+            using (StreamWriter w = new StreamWriter(z.CreateEntry(name, CompressionLevel.Optimal).Open(), new UTF8Encoding(false))) { w.Write(Head); w.Write(xml); }
+        }
+
+        private string ContentTypes()
+        {
+            StringBuilder b = new StringBuilder("<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>");
+            b.Append("<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>");
+            for (int i = 1; i <= sheets.Count; i++) { b.Append("<Override PartName=\"/xl/worksheets/sheet").Append(i).Append(".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"); }
+            b.Append("<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>");
+            b.Append("<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml\"/>");
+            b.Append("<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>");
+            b.Append("<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/></Types>");
+            return b.ToString();
+        }
+
+        private string WorkbookXml()
+        {
+            StringBuilder b = new StringBuilder("<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><bookViews><workbookView xWindow=\"0\" yWindow=\"0\" windowWidth=\"28800\" windowHeight=\"15000\" tabRatio=\"850\"/></bookViews><sheets>");
+            for (int i = 0; i < sheets.Count; i++) { b.Append("<sheet name=\"").Append(Escape(sheets[i].Name)).Append("\" sheetId=\"").Append(i + 1).Append("\" r:id=\"rId").Append(i + 1).Append("\"/>"); }
+            b.Append("</sheets><definedNames>");
+            StringBuilder filters = new StringBuilder();
+            StringBuilder areas = new StringBuilder();
+            StringBuilder titles = new StringBuilder();
+            for (int i = 0; i < sheets.Count; i++)
+            {
+                Sheet s = sheets[i];
+                string q = "'" + Escape(s.Name.Replace("'", "''")) + "'!";
+                if (s.Filter) { filters.Append("<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"").Append(i).Append("\" hidden=\"1\">").Append(q).Append("$A$").Append(s.HeaderRow).Append(":$").Append(Sheet.Letter(s.Columns.Count)).Append('$').Append(Math.Max(s.RowCount, s.HeaderRow)).Append("</definedName>"); }
+                if (s.RowCount > 0) { areas.Append("<definedName name=\"_xlnm.Print_Area\" localSheetId=\"").Append(i).Append("\">").Append(q).Append("$A$1:$").Append(Sheet.Letter(s.Columns.Count)).Append('$').Append(s.RowCount).Append("</definedName>"); }
+                if (s.HeaderRow > 0 && !s.FitOnePage)
+                {
+                    titles.Append("<definedName name=\"_xlnm.Print_Titles\" localSheetId=\"").Append(i).Append("\">");
+                    if (s.TitleCols > 0) { titles.Append(q).Append("$A:$").Append(Sheet.Letter(s.TitleCols)).Append(','); }
+                    titles.Append(q).Append("$1:$").Append(s.HeaderRow).Append("</definedName>");
+                }
+            }
+            // definedName は名前順に並べる（Excel の出力と同じ）
+            b.Append(filters).Append(areas).Append(titles).Append("</definedNames><calcPr calcId=\"191029\"/></workbook>");
+            return b.ToString().Replace("<definedNames></definedNames>", "");
+        }
+
+        private string StylesXml()
+        {
+            List<string> fonts = new List<string>();
+            List<string> fills = new List<string> { "<fill><patternFill patternType=\"none\"/></fill>", "<fill><patternFill patternType=\"gray125\"/></fill>" };
+            List<string> borders = new List<string> { "<border><left/><right/><top/><bottom/><diagonal/></border>" };
+            List<string> formats = new List<string>();
+            StringBuilder xfs = new StringBuilder();
+            foreach (KeyValuePair<CellStyle, bool> p in styles)
+            {
+                CellStyle s = p.Key;
+                string font = "<font>" + (s.Bold ? "<b/>" : "") + (s.Underline ? "<u/>" : "") + "<sz val=\"" + s.Size.ToString("R", CultureInfo.InvariantCulture)
+                    + "\"/><color rgb=\"FF" + s.Color + "\"/><name val=\"" + TextMeasure.FontName + "\"/><family val=\"3\"/><charset val=\"128\"/></font>";
+                int fi = Index(fonts, font);
+                int fl = s.Fill == null ? 0 : Index(fills, "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF" + s.Fill + "\"/><bgColor indexed=\"64\"/></patternFill></fill>");
+                int bi = 0;
+                if (s.Border != null)
+                {
+                    string c = " style=\"thin\"><color rgb=\"FF" + s.Border + "\"/></";
+                    bi = Index(borders, "<border><left" + c + "left><right" + c + "right><top" + c + "top><bottom" + c + "bottom><diagonal/></border>");
+                }
+                int nf = s.Format == null ? 0 : (s.Format == "@" ? 49 : 164 + Index(formats, s.Format));
+                xfs.Append("<xf numFmtId=\"").Append(nf).Append("\" fontId=\"").Append(fi).Append("\" fillId=\"").Append(fl).Append("\" borderId=\"").Append(bi)
+                    .Append("\" xfId=\"0\"").Append(p.Value ? " quotePrefix=\"1\"" : "").Append(" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"")
+                    .Append(s.H == 'c' ? "center" : (s.H == 'r' ? "right" : "left")).Append("\" vertical=\"").Append(s.V == 'c' ? "center" : "top").Append('"')
+                    .Append(s.Wrap ? " wrapText=\"1\"" : "").Append(s.Indent > 0 ? " indent=\"" + s.Indent + "\"" : "").Append("/></xf>");
+            }
+            StringBuilder b = new StringBuilder("<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">");
+            if (formats.Count > 0)
+            {
+                b.Append("<numFmts count=\"").Append(formats.Count).Append("\">");
+                for (int i = 0; i < formats.Count; i++) { b.Append("<numFmt numFmtId=\"").Append(164 + i).Append("\" formatCode=\"").Append(Escape(formats[i])).Append("\"/>"); }
+                b.Append("</numFmts>");
+            }
+            b.Append("<fonts count=\"").Append(fonts.Count).Append("\">").Append(string.Concat(fonts.ToArray())).Append("</fonts>");
+            b.Append("<fills count=\"").Append(fills.Count).Append("\">").Append(string.Concat(fills.ToArray())).Append("</fills>");
+            b.Append("<borders count=\"").Append(borders.Count).Append("\">").Append(string.Concat(borders.ToArray())).Append("</borders>");
+            b.Append("<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>");
+            b.Append("<cellXfs count=\"").Append(styles.Count).Append("\">").Append(xfs).Append("</cellXfs>");
+            b.Append("<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles><dxfs count=\"0\"/></styleSheet>");
+            return b.ToString();
+        }
+
+        private static int Index(List<string> l, string v)
+        {
+            int i = l.IndexOf(v);
+            if (i >= 0) { return i; }
+            l.Add(v);
+            return l.Count - 1;
+        }
+
+        private void WriteStrings(ZipArchive z)
+        {
+            using (StreamWriter w = new StreamWriter(z.CreateEntry("xl/sharedStrings.xml", CompressionLevel.Optimal).Open(), new UTF8Encoding(false)))
+            {
+                w.Write(Head);
+                w.Write("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"" + stringRefs + "\" uniqueCount=\"" + strings.Count + "\">");
+                foreach (string s in strings) { w.Write("<si><t xml:space=\"preserve\">"); w.Write(Escape(s)); w.Write("</t></si>"); }
+                w.Write("</sst>");
+            }
+        }
+
+        private void WriteSheet(ZipArchive z, int index)
+        {
+            Sheet s = sheets[index];
+            using (StreamWriter w = new StreamWriter(z.CreateEntry("xl/worksheets/sheet" + (index + 1) + ".xml", CompressionLevel.Optimal).Open(), new UTF8Encoding(false), 1 << 16))
+            {
+                w.Write(Head);
+                w.Write("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">");
+                w.Write("<sheetPr><outlinePr summaryRight=\"0\"/>" + (s.FitOnePage || s.FitWidth ? "<pageSetUpPr fitToPage=\"1\"/>" : "") + "</sheetPr>");
+                w.Write("<dimension ref=\"A1:" + Sheet.Letter(Math.Max(1, s.Columns.Count)) + Math.Max(1, s.RowCount) + "\"/>");
+                w.Write("<sheetViews><sheetView showGridLines=\"0\"" + (index == 0 ? " tabSelected=\"1\"" : "") + " workbookViewId=\"0\">");
+                if (s.FreezeRow > 0 || s.FreezeCol > 0)
+                {
+                    string cell = Sheet.Letter(s.FreezeCol + 1) + (s.FreezeRow + 1);
+                    string pane = s.FreezeRow > 0 && s.FreezeCol > 0 ? "bottomRight" : (s.FreezeRow > 0 ? "bottomLeft" : "topRight");
+                    w.Write("<pane" + (s.FreezeCol > 0 ? " xSplit=\"" + s.FreezeCol + "\"" : "") + (s.FreezeRow > 0 ? " ySplit=\"" + s.FreezeRow + "\"" : "")
+                        + " topLeftCell=\"" + cell + "\" activePane=\"" + pane + "\" state=\"frozen\"/>");
+                    if (s.FreezeRow > 0 && s.FreezeCol > 0) { w.Write("<selection pane=\"topRight\"/><selection pane=\"bottomLeft\"/>"); }
+                    w.Write("<selection pane=\"" + pane + "\" activeCell=\"" + cell + "\" sqref=\"" + cell + "\"/>");
+                }
+                w.Write("</sheetView></sheetViews>");
+                int outline = 0;
+                foreach (Sheet.Column c in s.Columns) { outline = Math.Max(outline, c.Outline); }
+                w.Write("<sheetFormatPr defaultRowHeight=\"13.5\"" + (outline > 0 ? " outlineLevelCol=\"" + outline + "\"" : "") + "/>");
+                if (s.Columns.Count > 0)
+                {
+                    int normal = StyleId(CellStyle.Default);
+                    w.Write("<cols>");
+                    for (int i = 0; i < s.Columns.Count; i++)
+                    {
+                        w.Write("<col min=\"" + (i + 1) + "\" max=\"" + (i + 1) + "\" width=\"" + s.Columns[i].Width.ToString("R", CultureInfo.InvariantCulture) + "\" style=\"" + normal + "\" customWidth=\"1\""
+                            + (s.Columns[i].Outline > 0 ? " outlineLevel=\"" + s.Columns[i].Outline + "\"" : "") + "/>");
+                    }
+                    w.Write("</cols>");
+                }
+                w.Write("<sheetData>");
+                w.Flush();
+                using (FileStream t = new FileStream(s.TempFile, FileMode.Open, FileAccess.Read)) { t.CopyTo(w.BaseStream); }
+                w.Write("</sheetData>");
+                if (s.Filter) { w.Write("<autoFilter ref=\"A" + s.HeaderRow + ":" + Sheet.Letter(s.Columns.Count) + Math.Max(s.RowCount, s.HeaderRow) + "\"/>"); }
+                if (s.Links.Count > 0)
+                {
+                    w.Write("<hyperlinks>");
+                    foreach (string[] l in s.Links) { w.Write("<hyperlink ref=\"" + l[0] + "\" location=\"" + Escape(l[1]) + "\" display=\"\"/>"); }
+                    w.Write("</hyperlinks>");
+                }
+                w.Write("<printOptions horizontalCentered=\"1\"/><pageMargins left=\"0.4\" right=\"0.4\" top=\"0.55\" bottom=\"0.55\" header=\"0.25\" footer=\"0.25\"/>");
+                w.Write("<pageSetup paperSize=\"9\"" + (s.FitOnePage || s.FitWidth ? "" : " scale=\"" + s.Scale + "\"") + (s.FitOnePage ? " fitToWidth=\"1\" fitToHeight=\"1\"" : (s.FitWidth ? " fitToWidth=\"1\" fitToHeight=\"0\"" : ""))
+                    + (s.ColumnBreaks.Count > 0 ? " pageOrder=\"overThenDown\"" : "") + " orientation=\"" + (s.Landscape ? "landscape" : "portrait") + "\"/>");
+                // サイズ（&8）の直後に数字で始まる文字列を置くと「&801」のように読まれるため、サイズを先、フォント名を後に書く
+                string f = "&amp;8&amp;\"" + TextMeasure.FontName + ",標準\"";
+                w.Write("<headerFooter><oddHeader>&amp;L" + f + Escape(Title).Replace("&amp;", "&amp;&amp;") + "&amp;R" + f + Escape(s.Name) + "</oddHeader><oddFooter>&amp;L" + f + Escape(s.FooterNote ?? "") + "&amp;R" + f + "&amp;P / &amp;N</oddFooter></headerFooter>");
+                if (s.ColumnBreaks.Count > 0)
+                {
+                    w.Write("<colBreaks count=\"" + s.ColumnBreaks.Count + "\" manualBreakCount=\"" + s.ColumnBreaks.Count + "\">");
+                    foreach (int c in s.ColumnBreaks) { w.Write("<brk id=\"" + c + "\" max=\"1048575\" man=\"1\"/>"); }
+                    w.Write("</colBreaks>");
+                }
+                w.Write("</worksheet>");
+            }
         }
     }
 }

@@ -209,9 +209,9 @@ try {
     $mini = Join-Path $tmp 'mini'; $m = Join-Path $mini 'engine\public\m\main'; [void][IO.Directory]::CreateDirectory($m)
     $raw = [byte[]](0..255 + 0..255); [IO.File]::WriteAllBytes((Join-Path $tmp 'a.jar'), $raw)
     [IO.File]::WriteAllText("$m\module.xml", '<module/>')
-    [void](& (Join-Path $ToolRoot 'build\Convert-Base64.ps1') (Join-Path $tmp 'a.jar') -OutDir $m)
+    [void](& (Join-Path $ToolRoot 'build\Build.ps1') -Task Base64 (Join-Path $tmp 'a.jar') -OutDir $m)
     [IO.File]::WriteAllText("$mini\engine\jars.sha256", "$(& $sha (Join-Path $tmp 'a.jar'))  public/m/main/a.jar`r`n")
-    [void](& (Join-Path $ToolRoot 'build\Convert-Base64.ps1') "$m\*.b64" -OutDir (Join-Path $tmp 'back'))
+    [void](& (Join-Path $ToolRoot 'build\Build.ps1') -Task Base64 "$m\*.b64" -OutDir (Join-Path $tmp 'back'))
     Add-Case 'U-b64-roundtrip' '変換スクリプトで Base64 にして戻すと、元と同じになる。Base64 は 76 文字ごとに改行する' "$(& $sha (Join-Path $tmp 'a.jar'))/76" "$(& $sha (Join-Path $tmp 'back\a.jar'))/$(([IO.File]::ReadAllLines("$m\a.jar.b64") | Measure-Object Length -Maximum).Maximum)"
     $w = Join-Path $tmp 'w'; $r = [JspAudit.BundledJars]::Restore($mini, $w); $jar = Join-Path $r.Dir 'public\m\main\a.jar'
     $old = [DateTime]::new(2020, 1, 1); [IO.File]::SetLastWriteTime($jar, $old)

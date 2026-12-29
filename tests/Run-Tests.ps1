@@ -3,7 +3,7 @@
     試験をまとめて実行し、結果を tests\results に残す。独立した組は並行して動かす。
 .DESCRIPTION
     -Group には、既定の組のほかに次を指定できる。
-      Zip  配布 ZIP（dist）を展開して試す。先に build\New-DistZip.ps1 を実行しておく
+      Zip  配布 ZIP（dist）を展開して試す。先に build\Build.ps1 -Task DistZip を実行しておく
       Gui  画面を実際に操作する。対話できるデスクトップで、単独で実行する
 .EXAMPLE
     powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome "C:\Program Files\Java\jdk-21"
@@ -12,7 +12,7 @@
     powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome <JDK21> -OldHome D:\eap-8.1.0 -NewHome D:\eap-8.1.9
 #>
 param([Parameter(Mandatory = $true)][string]$JdkHome, [string]$OldHome, [string]$NewHome, [string]$WorkRoot, [string]$ToolRoot, [string]$ResultDir,
-    [string[]]$Group = @('Unit', 'Public', 'Passive-NoJdk', 'Passive-Input', 'Passive-Output', 'Existing-Provenance', 'Existing-Damaged', 'Existing-Mapping', 'Trap-Stuck', 'Trap-Cancel', 'Product-Both', 'Product-Single', 'Product-Wrong', 'Bat', 'Excel'), [int]$Parallel = 0)
+    [string[]]$Group = @('Unit', 'Public', 'Passive-NoJdk', 'Passive-Input', 'Passive-Output', 'Existing-Provenance', 'Existing-Damaged', 'Existing-Mapping', 'Trap-Stuck', 'Trap-Cancel', 'Product-Both', 'Product-Single', 'Product-Wrong', 'Modes-Estimate', 'Modes-Zip', 'Bat', 'Excel'), [int]$Parallel = 0)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 # 組どうしは独立。重い処理（ツール本体の起動）の同時数は、TestLib の Start-Audit が PC 全体で論理プロセッサの半分までに抑える（実測では、それ以上に増やすとかえって遅くなる）
