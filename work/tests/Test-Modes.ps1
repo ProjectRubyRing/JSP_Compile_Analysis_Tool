@@ -151,7 +151,7 @@ if ($Part -eq 'Zip') {
     # --- 足りない・壊れている・版が違う zip ---
     $check = { param([hashtable]$More) $a = @{ War = $war; Java = $JdkHome; WorkDir = $work; CheckOnly = $true; TrustWar = $true }; foreach ($k in $More.Keys) { $a[$k] = $More[$k] }; Wait-Audit (Start-Audit $a $bare) }
     foreach ($x in @(
-            @('none', 'zip を指定せずに zip モードを選んだ', @{ Mode = 'Zip' }, '*EAP の zip が指定されていない*'),
+            @('none', 'zip モードを選んだが、zip の指定がない', @{ Mode = 'Zip' }, '*EAP の zip が指定されていない*'),
             @('cut', '途中で切れた zip', @{ OldZip = $cut }, '*cut.zip を zip として読めない*ダウンロードが途中で切れている*'),
             @('missing', '存在しない zip', @{ OldZip = (Join-Path $zips 'x.zip') }, '*zip が見つからない*x.zip*'),
             @('kind', 'EAP でも Maven リポジトリでもない zip', @{ OldZip = $manager }, '*installation-manager.zip は EAP 本体でも Maven リポジトリでもない*'),
@@ -160,7 +160,7 @@ if ($Part -eq 'Zip') {
             @('jar', 'Jastow の JAR が入っていない Maven リポジトリ', @{ NewZip = $lostZip }, '*必要な JAR が zip の中にない: io.undertow.jastow:jastow*'),
             @('no-pack', 'モジュール定義が入っていない Maven リポジトリ', @{ NewZip = $noPack }, '*Galleon 機能パック*見つからない*8.1.0 の本体の zip も指定すると*'))) {
         $c = & $check $x[2]
-        Add-Case "I-bad-$($x[0])" "$($x[1])ときに、理由を示す" $true ($c.Text -like $x[3]) $c.Text
+        Add-Case "I-bad-$($x[0])" "測れない指定では理由を示す: $($x[1])" $true ($c.Text -like $x[3]) $c.Text
     }
     $c = Wait-Audit (Begin @{ War = (Join-Path $wars 'patterns.war'); OldZip = $server; NewZip = $noPack; WorkDir = $work } $bare)
     $p = Get-Lane $c.Data 'new'

@@ -1,4 +1,5 @@
 # 推測モードで使う API の代用品。Servlet 6.0・JSP 3.1・EL 5.0・JSTL 3.0 と、Jastow の実行時クラスの、公開された宣言だけを並べたもの。
+# 宣言の出典: Jakarta Servlet・Pages・Expression Language・Standard Tag Library（EPL-2.0 OR GPL-2.0-with-classpath-exception）、Jastow（Apache-2.0）。最後の jspaudit.Mark だけは、このツールの目印。
 # 中身（処理）は入っていないので、コンパイルの相手にはなるが実行はできない。JspAuditEstimator が JDK の javac でコンパイルして使う。
 # 書式: 「package 名;」の行の後に、そのパッケージの型を 1 行に 1 個ずつ書く。
 package jakarta.el;

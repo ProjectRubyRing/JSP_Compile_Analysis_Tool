@@ -5,8 +5,9 @@
  *   2. Servlet・JSP・EL・JSTL などの API は、宣言だけの代用品を作ってコンパイルする（下の Stubs。中身がないので実行はできない）
  *   3. JDK の javac でコンパイルし、できた class の code_length を親プロセスが読む
  *
- * 実際の EAP は ECJ でコンパイルするので、値は推測になる。JSP の書き方によって、数バイト～数 % の差が出る。
- * 起動: java JspAuditEstimator.java <job ファイル>（JDK 17 以上。job とイベントの書式は JspAuditHelper と同じ）
+ * 実際の EAP は ECJ でコンパイルするので、値は推測になる。JSP の書き方によって、数バイト～ 2 % ほどの差が出る。
+ * 組み立てる Java の形は、Jastow（Apache Tomcat Jasper が元。Apache License 2.0）が書き出すものに合わせている。
+ * このファイルは、測定のときに利用者の JDK でコンパイルする（JspAuditCore.cs の HelperBuilder）。job とイベントの書式は JspAuditHelper と同じ。
  *
  * このファイルの中の並び
  *   JspAuditEstimator  入口。job の読取り、並列実行、進捗イベント
@@ -4652,10 +4653,12 @@ public final class JspAuditEstimator {
     }
 
     /**
-     * javac と ECJ の、命令の並べ方の決まった違いを埋める。class ファイルの各メソッドを読み、次の 3 つを ECJ の形に直して書き戻す。
+     * javac と ECJ の、命令の並べ方の決まった違いを埋める。class ファイルの各メソッドを読み、次のものを ECJ の形に直して書き戻す。
      *   - finally を通る「return 定数」で、javac だけが入れる一時変数への出し入れをなくす
      *   - try の最後が return などで終わるとき、ECJ が出力しない goto をなくす（正常終了時の finally を、例外時の後ろへ移す）
      *   - 使われない catch 変数への保存（astore）を、捨てる命令（pop）にする
+     *   - 「if (…) break; } while (true)」の 2 つの goto をなくす
+     *   - finally へ入る例外の変数の番号、文字列の連結の始め方、switch の種類、ldc と ldc_w の選び方をそろえる
      * 実行はしないので、検証用の StackMapTable 属性は付けない。
      */
     static final class Reshape {

@@ -3157,15 +3157,18 @@ namespace JspAudit
                     if (z.Errors.Count > 0) { return z; }
                     spare = extra[0].Server != null ? extra[0] : null;
                 }
-                StringBuilder key = new StringBuilder(Format);
-                foreach (Source s in open) { if (server == null || s == server) { key.Append('\n').Append(Hash(s.File)); } }
+                // 渡す順番が違っても、同じ zip の組なら同じ名前にする
+                List<string> hashes = new List<string>();
+                foreach (Source s in open) { if (server == null || s == server) { hashes.Add(Hash(s.File)); } }
+                hashes.Sort(StringComparer.Ordinal);
+                string key = Format + "\n" + string.Join("\n", hashes.ToArray());
                 string parent = Path.Combine(workRoot, "eap");
-                z.Home = Path.Combine(parent, Archive.BytesSha256(Encoding.UTF8.GetBytes(key.ToString())).Substring(0, 12));
+                z.Home = Path.Combine(parent, Archive.BytesSha256(Encoding.UTF8.GetBytes(key)).Substring(0, 12));
                 if (z.Load()) { return z; }
 
                 foreach (Source s in open)
                 {
-                    if (server == null || s == server) { z.Evidence.Add(s.Name + "（" + (s.Server != null ? "EAP 本体" : s.Repository != null ? "Maven リポジトリ" : "その他") + "、SHA-256 " + Hash(s.File) + "）"); }
+                    if (server == null || s == server) { z.Evidence.Add(s.Name + "（" + (s == spare ? "EAP 本体。ほかの zip に無いものを補うため" : s.Server != null ? "EAP 本体" : s.Repository != null ? "Maven リポジトリ" : "その他") + "、SHA-256 " + Hash(s.File) + "）"); }
                 }
                 string temp = Path.Combine(parent, "t" + Guid.NewGuid().ToString("N").Substring(0, 8));
                 try
@@ -3185,6 +3188,31 @@ namespace JspAudit
             catch (UnauthorizedAccessException e) { z.Errors.Add("zip を展開できない: " + e.Message); return z; }
             catch (IOException e) { z.Errors.Add("zip を展開できない: " + e.Message); return z; }
             finally { foreach (Source s in open) { s.Dispose(); } }
+        }
+
+        /// <summary>
+        /// 組み立てたフォルダーを、指定された EAP_HOME と同じように検査する。組み立てられなかったときは、その理由だけを持たせて返す。
+        /// 版は、分かればチャンネルのマニフェストで決める（モジュールの JAR には、更新で変わらないものがあるため）。
+        /// </summary>
+        public EapInfo Inspect(string expected, string label)
+        {
+            EapInfo i;
+            if (Errors.Count > 0) { i = new EapInfo(); i.Home = label; i.Errors.AddRange(Errors); }
+            else
+            {
+                i = EapInfo.Inspect(Home, null);
+                if (Version != null)
+                {
+                    if (i.Version != null && i.Version != Version) { i.Evidence.Add("版は、製品モジュールの記録（" + i.Version + "）ではなく、チャンネルのマニフェスト（" + Version + "）で決めた"); }
+                    if (i.Version == null) { i.Warnings.RemoveAll(delegate(string w) { return w.StartsWith("製品版を判定できない", StringComparison.Ordinal); }); }
+                    i.Version = Version;
+                }
+                if (i.Version != null && !EapInfo.SameUpdate(i.Version, expected)) { i.Warnings.Add("選択欄は " + expected + " だが、検出した版は " + i.Version); }
+            }
+            i.Expected = expected;
+            i.Evidence.InsertRange(0, Evidence);
+            i.Warnings.AddRange(Warnings);
+            return i;
         }
 
         private void Open(string file, List<Source> into)
@@ -3488,15 +3516,10 @@ namespace JspAudit
             private void FromServer()
             {
                 z.Warnings.Add(repository.Name + " に機能パックがないため、" + spare.Name + " のモジュール定義に、マニフェストの版の JAR を当てはめた");
-                Dictionary<string, string[]> known = new Dictionary<string, string[]>(StringComparer.Ordinal);
-                ZipArchiveEntry old;
-                if (spare.Files.TryGetValue(spare.Server + ".installation/manifest.yaml", out old))
-                {
-                    foreach (Match m in Regex.Matches(Text(old), "groupId:\\s*[\"']?([^\"'\\s]+)[\"']?\\s+artifactId:\\s*[\"']?([^\"'\\s]+)[\"']?\\s+version:\\s*[\"']?([^\"'\\s]+)[\"']?"))
-                    {
-                        known[m.Groups[2].Value + "-" + m.Groups[3].Value] = new string[] { m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value };
-                    }
-                }
+                // artifactId → 「groupId:artifactId」。JAR のファイル名「artifactId-版.jar」から、マニフェストの行を見つける
+                Dictionary<string, string> known = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (string ga in channel.Keys) { known[ga.Substring(ga.IndexOf(':') + 1)] = ga; }
+                List<string> kept = new List<string>();
                 string root = spare.Server + "modules/";
                 foreach (KeyValuePair<string, ZipArchiveEntry> f in spare.Files)
                 {
@@ -3510,23 +3533,27 @@ namespace JspAudit
                         ZipArchiveEntry jar;
                         if (!name.EndsWith(".jar", StringComparison.Ordinal) || !spare.Files.TryGetValue(source + name, out jar)) { return null; }
                         string part = Path.Combine(folder, "part.jar");
-                        string stem = name.Substring(0, name.Length - 4);
-                        for (int i = stem.Length; i > 0; i = stem.LastIndexOf('-', i - 1))
+                        string ga = null;
+                        // 「a-b-1.0-linux」なら、数字で始まる版の手前まで（a-b）を artifactId とみなす
+                        for (Match m = Regex.Match(name, @"-(?=\d)"); m.Success && ga == null; m = m.NextMatch()) { known.TryGetValue(name.Substring(0, m.Index), out ga); }
+                        if (ga != null)
                         {
-                            string[] g;
-                            if (!known.TryGetValue(stem.Substring(0, i), out g)) { continue; }
-                            string version;
-                            string classifier = stem.Substring(i).TrimStart('-');
-                            if (channel.ContainsKey(g[0] + ":" + g[1]) && channel[g[0] + ":" + g[1]] != g[2] && CopyJar(g[0], g[1], classifier, part, out version))
-                            {
-                                return g[1] + "-" + version + (classifier.Length > 0 ? "-" + classifier : "") + ".jar";
-                            }
-                            break;
+                            string[] p = ga.Split(':');
+                            string version = channel[ga];
+                            // すでに同じ版の JAR なら、そのまま使う
+                            if (name.StartsWith(p[1] + "-" + version, StringComparison.Ordinal)) { Extract(jar, part); return name; }
+                            Match c = Regex.Match(name, @"-(linux-[\w]+|osx-[\w]+|windows-[\w]+|jakarta|jakartaee\d+|resources)\.jar$");
+                            string classifier = c.Success ? c.Groups[1].Value : "";
+                            if (CopyJar(p[0], p[1], classifier, part, out version)) { return p[1] + "-" + version + (classifier.Length > 0 ? "-" + classifier : "") + ".jar"; }
+                            string owner = relative.Substring("modules/system/layers/base/".Length);
+                            foreach (string r in Required) { if (owner == r + "/main/module.xml") { missing.Add("modules/system/layers/base/" + r + "/main\t" + p[1] + "-" + channel[ga] + ".jar"); } }
                         }
+                        kept.Add(name);
                         Extract(jar, part);
                         return name;
                     });
                 }
+                if (kept.Count > 0) { z.Warnings.Add(spare.Name + " の JAR をそのまま使ったもの: " + kept.Count + " 個（" + Some(kept) + "）"); }
             }
 
             /// <summary>
@@ -3538,6 +3565,8 @@ namespace JspAudit
                 string folder = Path.GetDirectoryName(Target(dir, relative));
                 Directory.CreateDirectory(folder);
                 string owner = relative.Substring(0, relative.Length - "/module.xml".Length);
+                // コメントの中の指定は使われていない。残すと、置き換えたときに XML が壊れる
+                xml = Regex.Replace(xml, "<!--.*?-->", "", RegexOptions.Singleline);
                 string text = Regex.Replace(xml, @"<(artifact\s+name|resource-root\s+path)=(""[^""]*""|'[^']*')([^>]*?)(/?)>", delegate(Match m)
                 {
                     string value = m.Groups[2].Value.Substring(1, m.Groups[2].Value.Length - 2);

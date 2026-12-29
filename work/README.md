@@ -3,7 +3,8 @@
 WAR に入っている JSP を実際にコンパイルし、生成された各メソッドの長さ（`code_length`）が JVM の上限 65,535 バイトにどこまで近いかを Excel にまとめます。JBoss EAP 8.1.0 と 8.1.9 のコンパイラで同じ WAR を測り、「旧版では成功したのに新版で超過する JSP」を探します。
 
 - **EAP がなくても測れます。** 公開版の Jastow と ECJ を同梱しており、JDK 21 があれば JSP → Java → class まで実行します（結果は参考値です）。
-- **EAP があれば、その製品の JAR で測ります。** 片方の版だけでも使えます。
+- **EAP があれば、その製品の JAR で測ります。** 片方の版だけでも使えます。インストールしていなくても、EAP の zip を渡せば測れます（zip モード）。
+- **JAR も Base64 も使いたくない場合**は、JDK 21 だけで大きさを推定できます（推測モード。実測値ではありません）。
 - **JDK もない場合**は、WAR の棚卸しと、すでにある class の読取りだけを行います。
 - 実行中にネットワークへ接続しません。WAR と EAP_HOME は読み取るだけで、変更しません。
 
@@ -15,7 +16,7 @@ WAR に入っている JSP を実際にコンパイルし、生成された各�
 | PowerShell / .NET | Windows PowerShell 5.1 と .NET Framework 4.7.2 以上（どちらも標準で入っています） |
 | JDK | コンパイルして測るときに必要。**JDK 21** を推奨（17 以上で動作。Red Hat build of OpenJDK、Eclipse Temurin など） |
 | Excel | 不要（結果を開くときだけ使います） |
-| 空き容量 | WAR の約 6 倍＋300 MB（作業用。復元した JAR の約 19 MB を除き、終了時に消えます） |
+| 空き容量 | WAR の約 6 倍＋300 MB（作業用。復元した JAR の約 19 MB を除き、終了時に消えます）。zip モードでは、さらに約 700 MB |
 
 管理者権限と、実行ポリシーの恒久的な変更は不要です。
 
@@ -28,7 +29,7 @@ WAR に入っている JSP を実際にコンパイルし、生成された各�
 5. 「この WAR は信頼できますか？」に答える。**はい**でコンパイルして測ります。
 6. **Excel を開く** → `01_調査概要` から読みます。
 
-JDK が自動で見つからないときは、「詳細設定」タブの **JDK** に JDK 21 のフォルダーを指定します。
+JDK が自動で見つからないときや、使う JDK を決めたいときは、「詳細設定」タブの **JDK** に JDK 21 のフォルダーを指定します（コマンドラインは `-Java`）。
 
 > コンパイル中に、WAR 内のタグ検証クラス（TagExtraInfo、TagLibraryValidator）などが動くことがあります。別のプロセスで動かしますが、完全な隔離ではありません。**信頼できる WAR だけ**で「はい」を選んでください。「いいえ」なら、WAR 内のコードを動かさずに棚卸しだけを行います。
 
@@ -44,6 +45,65 @@ JDK が自動で見つからないときは、「詳細設定」タブの **JDK*
 | 指定した製品を読み込めない | 理由を記録し、もう一方と公開版で続ける |
 
 EAP_HOME は、サーバーを止めずにコピーしたもので構いません。版は `version.txt`、製品モジュール、`.installation` の記録、JAR のマニフェストで確認し、欄と違えば測定しません（意図した指定なら「版の不一致を許可」を選びます）。
+
+### 測定方式を選ぶ
+
+「測定方式」（コマンドラインは `-Mode`）で選びます。**選ばなければ「自動」**です。
+
+| 測定方式 | `-Mode` | 使うもの | 値 |
+|---|---|---|---|
+| 自動 | `Auto` | 指定した zip や EAP_HOME。どちらもなければ、同梱の Base64 | 下のどれかと同じ |
+| base64 モード | `Base64` | 同梱の Base64 から復元した公開版の JAR（EAP_HOME を指定した版は、その製品） | 実測 |
+| zip モード | `Zip` | EAP の zip の中のモジュール。Base64 は使わない | 実測 |
+| 推測モード | `Estimate` | JDK 21 だけ。EAP の JAR も Base64 も使わない | **推定** |
+| 製品 / 公開版 / 製品と公開版 / 棚卸しのみ | `Product` / `Public` / `All` / `Passive` | 名前のとおり | 実測（棚卸しはコンパイルしない） |
+
+base64 モードは、zip と推測モードを加える前からある動きです。zip を指定しなければ、「自動」も同じ動きになります。
+
+### zip モード
+
+「製品・既存生成物」タブで zip を指定します（コマンドラインは `-OldZip` `-NewZip` `-NewManagerZip`）。片方の版だけでも使えます。
+
+| 欄 | 渡す zip | 使うところ |
+|---|---|---|
+| 製品 8.1.0 の「EAP 本体の zip」 | `jboss-eap-8.1.0.zip` | `jboss-modules.jar` と `modules` をそのまま取り出す |
+| 製品 8.1.9 の「maven-repository の zip」 | `jboss-eap-8.1.9-maven-repository.zip` | チャンネルのマニフェストに書かれた版の JAR と、Galleon 機能パックのモジュール定義を組み合わせる |
+| 製品 8.1.9 の「installation-manager の zip」 | `jboss-eap-8.1.9-installation-manager.zip` | 版の確認と、上の zip に無い JAR を補うため（無くても測れる） |
+
+- 取り出したものは作業フォルダーの `eap`（1 つの版で約 220 MB）に残し、同じ zip なら次からはそれを使います。zip は読み取るだけです。
+- zip の種類と版は、ファイル名ではなく中身で確かめます。壊れている、足りない、版が違うときは、「環境チェック」に理由と対処を出します。
+- Jastow と ECJ を呼び出すプログラムは、`src\java\JspAuditHelper.java` を指定の JDK でコンパイルして作ります。そのため、JRE ではなく **JDK** が必要です。
+- maven-repository の zip にモジュール定義が入っていない場合は、8.1.0 の本体の zip も指定すると、その定義に 8.1.9 の JAR を当てはめて測ります。
+- zip のダウンロードには Red Hat のアカウントが必要です。このリポジトリには製品のファイルを入れていません。
+
+> 動作は、公開されている WildFly の配布物と機能パックから作った、同じ並びの zip で確かめました。**製品の zip そのものでは確かめていません。** 製品の zip の並びが違うときは、「環境チェック」の表示を見てください。
+
+### 推測モード
+
+JSP を、Jastow が作るものと同じ形の Java に直し、JDK の `javac` でコンパイルします。そのあと、命令の並べ方を ECJ に合わせて数え直します。使うのは JDK と、`engine\estimate` にある API の宣言（テキスト）だけです。
+
+試験用の JSP を base64 モードと比べた結果は、次のとおりです（1 件は 1 ページか 1 タグ）。
+
+| 試験用 WAR | 8.1.0 対応 | 8.1.9 対応 |
+|---|---|---|
+| 一般的な書き方と、上限付近の JSP（`main.war`） | 34 件中 29 件が同じ値。平均 0.01%、最大 0.2% | 33 件中 30 件が同じ値。最大 0.002% |
+| 書き方をいろいろ混ぜた JSP（`patterns.war`） | 11 件中 6 件が同じ値。平均 0.25%、最大 1.6% | 同じ |
+| 同じ行を増やしていく JSP（`steps.war`） | 22 件中 12 件が同じ値。最大 0.003% | 20 件中 10 件が同じ値。最大 0.003% |
+
+上限を超えるかどうかの判定は、すべて一致しました。上限を超えた JSP には「推定 67,421 バイト」のように、どれだけ超えたかも出します（base64 モードや zip モードでは分からない値です）。
+
+ずれやすい書き方は次のとおりです。
+
+| 書き方 | ずれ方 |
+|---|---|
+| 文字列の `switch` | 1 つの `case` につき 5 ～ 10 バイトほど大きく出る |
+| 文字列の定数の種類が 250 前後のページ | 定数を読む命令の長さが変わり、1 つにつき 1 バイトずれる |
+| 値を返す `finally`、ラムダ式、内部クラスが多い宣言部 | 数バイトずれる |
+| カスタムタグが数百個ある、上限を大きく超えたページ | 「超過」とだけ分かり、大きさは出ない |
+
+- **値はすべて推定です。** 報告書では「推定値」と書いた列に入れ、製品の列には入れません。
+- 上限の近く（目安は 65,535 の前後 2%）では、実物と判定が入れ替わることがあります。base64 モード、zip モード、EAP_HOME のどれかで測り直してください。
+- JSTL は内蔵の定義で補います。それ以外の API（Jakarta EE の CDI や JPA、EAP が提供するクラスなど）を JSP が使っていると「依存不足」になるので、その JAR を「追加依存 JAR」に指定してください。
 
 ## 4. 実環境の JSP 設定を反映する
 
@@ -138,7 +198,7 @@ WAR の `WEB-INF/classes` に事前コンパイル済みの JSP があれば自�
 | その他の失敗 | 構文エラー、依存不足、タグ定義の問題など |
 | 未測定／対象外 | 測っていない理由を `08_エラー・未測定` に記載 |
 
-「公開版」と付く値は、**公開版で実測・EAP への適用は参考**です。製品の列には入れません。
+「公開版」と付く値は、**公開版で実測・EAP への適用は参考**です。「推測」と付く値は、**推定値**です。どちらも製品の列には入れません。
 
 ## 7. 測れなかったものを減らす
 
@@ -177,14 +237,18 @@ EAP の JSP 設定でも長さが変わります。次は、試験用の JSP を
 ```
 powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War C:\work\app.war -TrustWar
 powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -OldHome D:\eap-8.1.0 -NewHome D:\eap-8.1.9 -NewConfig D:\conf\standalone.xml
+powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -Mode Zip -Java D:\jdk-21 -OldZip D:\zip\jboss-eap-8.1.0.zip -NewZip D:\zip\jboss-eap-8.1.9-maven-repository.zip -NewManagerZip D:\zip\jboss-eap-8.1.9-installation-manager.zip
+powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -Mode Estimate -Java D:\jdk-21
 ```
 
 | 引数 | 内容 |
 |---|---|
 | `-War` / `-OutDir` / `-WorkDir` / `-Java` | WAR、出力先、作業フォルダー、JDK |
-| `-Mode` | `Auto`（既定）/ `Product` / `Public` / `All` / `Passive` |
+| `-Mode` | `Auto`（既定）/ `Base64` / `Zip` / `Estimate` / `Product` / `Public` / `All` / `Passive` |
 | `-TrustWar` | WAR を信頼してコンパイルする。付けなければ棚卸しだけ |
 | `-OldHome` `-NewHome` | 8.1.0 と 8.1.9 の EAP_HOME |
+| `-OldZip` | 8.1.0 の本体の zip |
+| `-NewZip` `-NewManagerZip` | 8.1.9 の maven-repository の zip と、installation-manager の zip |
 | `-OldConfig` `-NewConfig` `-OldContainer` `-NewContainer` | 設定ファイルと servlet-container 名 |
 | `-OldModules` `-NewModules` `-OldJars` `-NewJars` `-ExtraJars` | 追加モジュールの置き場所、追加依存 JAR（複数は `;` で区切る） |
 | `-OldClasses` `-OldProvenance` `-OldClassMap` `-OldLog`（`New` も同じ） | 既存生成物 |
@@ -211,6 +275,7 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -OldHom
 
 - 展開した WAR、生成 Java、class は `%LOCALAPPDATA%\JspAudit\work` に置き、終了時に消します。残したいときは「作業データを消さずに残す」を選びます。
 - 同梱の JAR は、Base64 のテキスト（`*.jar.b64`）で入っています。コンパイルするときに、作業フォルダーの `engine`（既定は `%LOCALAPPDATA%\JspAudit\work\engine`）へ JAR として復元し、SHA-256 を照合してから使います。次回も使うので残します。消しても、次の測定で作り直します。
+- zip モードで取り出したモジュール（`eap`）と、指定の JDK で作ったプログラム（`helper`、`estimate`）も、次回のために作業フォルダーへ残します。消しても、次の測定で作り直します。
 - 結果フォルダーは消しません。前の結果を上書きすることもありません。不要になったらフォルダーごと削除してください。
 - 報告書とログには、WAR 内のファイル名、コンパイラの診断、PC 上のパスが入ります。社外へ渡す前に確認してください。
 - ツールをやめるときは、展開したフォルダーと `%LOCALAPPDATA%\JspAudit` を削除します。レジストリやサービスは使っていません。
@@ -233,7 +298,7 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -OldHom
 - 自作の `ServletContext` の動きに依存するタグ検証など、サーバー上でしか動かないコードがあると、結果が変わることがあります。
 - 値は JSP を翻訳・コンパイルした直後のものです。Java エージェントが class を書き換える環境では、サーバー上の長さと違うことがあります。
 - 「主な取込元」と行番号は、class の行番号表と SMAP からの推定です。調べる場所を絞るための参考にしてください。
-- 上限を超えたメソッドの実際の長さは、コンパイラが報告しないため分かりません。
+- 上限を超えたメソッドの実際の長さは、コンパイラが報告しないため分かりません（推測モードでは推定値が出ます）。
 
 ## 13. 起動できないとき
 
@@ -245,6 +310,7 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -OldHom
 | 制限付き言語モード | 同上（アプリケーション制御が働いている） |
 | 補助コードを読み込めない | ウイルス対策ソフトが `csc.exe` を止めていないか確認する |
 | エンジンを読み込めない | ZIP の展開が不完全。すべて展開し直す |
+| 測定用の Java プログラムを作れない | JRE が指定されている。JDK 21 のフォルダーを「JDK」に指定する |
 | 同梱の JAR を復元できない | 表示されたファイルがないか、壊れている。ZIP をすべて展開し直す。直らなければ、作業フォルダーの空き容量と書込み権限を確認する |
 
 ## 14. 中身・試験・ビルド
@@ -253,6 +319,7 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -OldHom
 |---|---|
 | `modules` `src\cs` | 画面、計画、WAR 解析、class 読取り、比較、Excel 出力（PowerShell と C# のソース。起動時にコンパイル） |
 | `src\java` `engine\helper` | Jastow と ECJ を呼び出すヘルパーのソースと JAR（Base64） |
+| `src\java\JspAuditEstimator.java` `engine\estimate` | 推測モードのプログラムのソースと、API の宣言・JSTL のタグの定義（テキスト） |
 | `engine\public` | 公開版の Jastow・ECJ と依存ライブラリ（Base64。[一覧とライセンス](engine/licenses/THIRD-PARTY.md)） |
 | `samples` | 試験用 WAR を実測した報告書の例（Base64） |
 | `tests` | 試験データの生成器、試験、結果（[RESULTS.md](tests/results/RESULTS.md)） |

@@ -264,12 +264,8 @@ function New-JspAuditPlan {
     }
     foreach ($p in $products) {
         if (-not $zips.ContainsKey($p.Id)) { continue }
-        $z = $zips[$p.Id]
-        # 組み立てたフォルダーは、指定された EAP_HOME と同じように検査する。組み立てられなければ、理由だけを持たせる
-        if ($z.Errors.Count) { $i = New-Object JspAudit.EapInfo; $i.Expected = $p.Version; $i.Home = $p.Files; $i.Errors.AddRange($z.Errors); $p.Home = $p.Files }
-        else { $i = [JspAudit.EapInfo]::Inspect($z.Home, $p.Version); if (-not $i.Version) { $i.Version = $z.Version } }
-        $i.Evidence.InsertRange(0, $z.Evidence); $i.Warnings.AddRange($z.Warnings)
-        $infos[$p.Id] = $i
+        $infos[$p.Id] = $zips[$p.Id].Inspect($p.Version, $p.Files)
+        if (-not $p.Home) { $p.Home = $p.Files }
     }
     foreach ($p in $products) { if ($p.Home -and -not $infos.ContainsKey($p.Id)) { $infos[$p.Id] = [JspAudit.EapInfo]::Inspect($p.Home, $p.Version) } }
     $sameHome = $infos.ContainsKey('old') -and $infos.ContainsKey('new') -and $infos.old.Home -eq $infos.new.Home
