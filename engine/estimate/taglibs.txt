@@ -1,0 +1,152 @@
+# 推測モードで使う JSTL 3.0 のタグと関数の一覧。WAR に JSTL の JAR が入っているときは、そちらが優先される。
+# lib  TLD の名前 = uri = 版（同じ内容の uri は続けて並べる）
+# tag  名前 クラス 実装 本体 属性:型…    クラスの「~」は org.apache.taglibs.standard.tag.
+#      実装は I=IterationTag B=BodyTag F=TryCatchFinally S=SimpleTag、属性の * は式を書ける、+ は必須、~型 は遅延評価の値
+# fn   名前 クラス 戻り値 メソッド(引数)
+lib c-1_0-rt.tld=http://java.sun.com/jstl/core_rt=1.2
+tag catch ~common.core.CatchTag IF JSP var:String
+tag choose ~common.core.ChooseTag I JSP
+tag if ~rt.core.IfTag I JSP test:boolean*+ var:String scope:String
+tag import ~rt.core.ImportTag IBF JSP url:String*+ var:String scope:String varReader:String context:String* charEncoding:String*
+tag forEach ~rt.core.ForEachTag IF JSP items:Object* begin:int* end:int* step:int* var:String varStatus:String
+tag forTokens ~rt.core.ForTokensTag IF JSP items:Object*+ delims:String*+ begin:int* end:int* step:int* var:String varStatus:String
+tag out ~rt.core.OutTag IB JSP value:Object*+ default:String* escapeXml:boolean*
+tag otherwise ~common.core.OtherwiseTag I JSP
+tag param ~rt.core.ParamTag IB JSP name:String*+ value:String*
+tag redirect ~rt.core.RedirectTag IB JSP var:String scope:String url:String* context:String*
+tag remove ~common.core.RemoveTag I empty var:String+ scope:String
+tag set ~rt.core.SetTag IB JSP var:String value:Object* target:Object* property:String* scope:String
+tag url ~rt.core.UrlTag IB JSP var:String scope:String value:String* context:String*
+tag when ~rt.core.WhenTag I JSP test:boolean*+
+lib c-1_0.tld=http://java.sun.com/jstl/core=1.2
+tag catch ~common.core.CatchTag IF JSP var:String
+tag choose ~common.core.ChooseTag I JSP
+tag out ~el.core.OutTag IB JSP value:String+ default:String escapeXml:String
+tag if ~el.core.IfTag I JSP test:String+ var:String scope:String
+tag import ~el.core.ImportTag IBF JSP url:String+ var:String scope:String varReader:String context:String charEncoding:String
+tag forEach ~el.core.ForEachTag IF JSP items:String begin:String end:String step:String var:String varStatus:String
+tag forTokens ~el.core.ForTokensTag IF JSP items:String+ delims:String+ begin:String end:String step:String var:String varStatus:String
+tag otherwise ~common.core.OtherwiseTag I JSP
+tag param ~el.core.ParamTag IB JSP name:String+ value:String
+tag redirect ~el.core.RedirectTag IB JSP var:String scope:String url:String+ context:String
+tag remove ~common.core.RemoveTag I empty var:String+ scope:String
+tag set ~el.core.SetTag IB JSP var:String value:String target:String property:String scope:String
+tag url ~el.core.UrlTag IB JSP var:String scope:String value:String+ context:String
+tag when ~el.core.WhenTag I JSP test:String+
+lib c-1_2.tld=http://java.sun.com/jsp/jstl/core=2.1
+lib c.tld=jakarta.tags.core=3.0
+tag catch ~common.core.CatchTag IF JSP var:String
+tag choose ~common.core.ChooseTag I JSP
+tag if ~rt.core.IfTag I JSP test:boolean*+ var:String scope:String
+tag import ~rt.core.ImportTag IBF JSP url:String*+ var:String scope:String varReader:String context:String* charEncoding:String*
+tag forEach ~rt.core.ForEachTag IF JSP items:Object*~Object begin:int* end:int* step:int* var:String varStatus:String
+tag forTokens ~rt.core.ForTokensTag IF JSP items:Object*+~String delims:String*+ begin:int* end:int* step:int* var:String varStatus:String
+tag out ~rt.core.OutTag IB JSP value:Object*+ default:String* escapeXml:boolean*
+tag otherwise ~common.core.OtherwiseTag I JSP
+tag param ~rt.core.ParamTag IB JSP name:String*+ value:String*
+tag redirect ~rt.core.RedirectTag IB JSP url:String* context:String*
+tag remove ~common.core.RemoveTag I empty var:String+ scope:String
+tag set ~rt.core.SetTag IB JSP var:String value:Object*~Object target:Object* property:String* scope:String
+tag url ~rt.core.UrlTag IB JSP var:String scope:String value:String* context:String*
+tag when ~rt.core.WhenTag I JSP test:boolean*+
+lib fmt-1_0-rt.tld=http://java.sun.com/jstl/fmt_rt=1.2
+lib fmt-1_1.tld=http://java.sun.com/jsp/jstl/fmt=2.0
+lib fmt.tld=jakarta.tags.fmt=3.0
+tag requestEncoding ~rt.fmt.RequestEncodingTag I empty value:String*
+tag setLocale ~rt.fmt.SetLocaleTag I empty value:Object*+ variant:String* scope:String
+tag timeZone ~rt.fmt.TimeZoneTag IB JSP value:Object*+
+tag setTimeZone ~rt.fmt.SetTimeZoneTag I empty value:Object*+ var:String scope:String
+tag bundle ~rt.fmt.BundleTag IB JSP basename:String*+ prefix:String*
+tag setBundle ~rt.fmt.SetBundleTag I empty basename:String*+ var:String scope:String
+tag message ~rt.fmt.MessageTag IB JSP key:String* bundle:jakarta.servlet.jsp.jstl.fmt.LocalizationContext* var:String scope:String
+tag param ~rt.fmt.ParamTag IB JSP value:Object*
+tag formatNumber ~rt.fmt.FormatNumberTag IB JSP value:Object* type:String* pattern:String* currencyCode:String* currencySymbol:String* groupingUsed:boolean* maxIntegerDigits:int* minIntegerDigits:int* maxFractionDigits:int* minFractionDigits:int* var:String scope:String
+tag parseNumber ~rt.fmt.ParseNumberTag IB JSP value:String* type:String* pattern:String* parseLocale:Object* integerOnly:boolean* var:String scope:String
+tag formatDate ~rt.fmt.FormatDateTag I empty value:java.util.Date*+ type:String* dateStyle:String* timeStyle:String* pattern:String* timeZone:Object* var:String scope:String
+tag parseDate ~rt.fmt.ParseDateTag IB JSP value:String* type:String* dateStyle:String* timeStyle:String* pattern:String* timeZone:Object* parseLocale:Object* var:String scope:String
+lib fmt-1_0.tld=http://java.sun.com/jstl/fmt=1.2
+tag requestEncoding ~el.fmt.RequestEncodingTag I empty value:String
+tag setLocale ~el.fmt.SetLocaleTag I empty value:String+ variant:String scope:String
+tag timeZone ~el.fmt.TimeZoneTag IB JSP value:String+
+tag setTimeZone ~el.fmt.SetTimeZoneTag I empty value:String+ var:String scope:String
+tag bundle ~el.fmt.BundleTag IB JSP basename:String+ prefix:String
+tag setBundle ~el.fmt.SetBundleTag I empty basename:String+ var:String scope:String
+tag message ~el.fmt.MessageTag IB JSP key:String bundle:String var:String scope:String
+tag param ~el.fmt.ParamTag IB JSP value:String
+tag formatNumber ~el.fmt.FormatNumberTag IB JSP value:String type:String pattern:String currencyCode:String currencySymbol:String groupingUsed:String maxIntegerDigits:String minIntegerDigits:String maxFractionDigits:String minFractionDigits:String var:String scope:String
+tag parseNumber ~el.fmt.ParseNumberTag IB JSP value:String type:String pattern:String parseLocale:String integerOnly:String var:String scope:String
+tag formatDate ~el.fmt.FormatDateTag I empty value:String+ type:String dateStyle:String timeStyle:String pattern:String timeZone:String var:String scope:String
+tag parseDate ~el.fmt.ParseDateTag IB JSP value:String type:String dateStyle:String timeStyle:String pattern:String timeZone:String parseLocale:String var:String scope:String
+lib fn-1_1.tld=http://java.sun.com/jsp/jstl/functions=2.0
+lib fn.tld=jakarta.tags.functions=3.0
+fn contains org.apache.taglibs.standard.functions.Functions boolean contains(java.lang.String, java.lang.String)
+fn containsIgnoreCase org.apache.taglibs.standard.functions.Functions boolean containsIgnoreCase(java.lang.String, java.lang.String)
+fn endsWith org.apache.taglibs.standard.functions.Functions boolean endsWith(java.lang.String, java.lang.String)
+fn escapeXml org.apache.taglibs.standard.functions.Functions java.lang.String escapeXml(java.lang.String)
+fn indexOf org.apache.taglibs.standard.functions.Functions int indexOf(java.lang.String, java.lang.String)
+fn join org.apache.taglibs.standard.functions.Functions java.lang.String join(java.lang.String[], java.lang.String)
+fn length org.apache.taglibs.standard.functions.Functions int length(java.lang.Object)
+fn replace org.apache.taglibs.standard.functions.Functions java.lang.String replace(java.lang.String, java.lang.String, java.lang.String)
+fn split org.apache.taglibs.standard.functions.Functions java.lang.String[] split(java.lang.String, java.lang.String)
+fn startsWith org.apache.taglibs.standard.functions.Functions boolean startsWith(java.lang.String, java.lang.String)
+fn substring org.apache.taglibs.standard.functions.Functions java.lang.String substring(java.lang.String, int, int)
+fn substringAfter org.apache.taglibs.standard.functions.Functions java.lang.String substringAfter(java.lang.String, java.lang.String)
+fn substringBefore org.apache.taglibs.standard.functions.Functions java.lang.String substringBefore(java.lang.String, java.lang.String)
+fn toLowerCase org.apache.taglibs.standard.functions.Functions java.lang.String toLowerCase(java.lang.String)
+fn toUpperCase org.apache.taglibs.standard.functions.Functions java.lang.String toUpperCase(java.lang.String)
+fn trim org.apache.taglibs.standard.functions.Functions java.lang.String trim(java.lang.String)
+lib permittedTaglibs-1_1.tld=http://jakarta.apache.org/taglibs/standard/permittedTaglibs=2.0
+lib permittedTaglibs.tld=jakarta.tags.permittedTaglibs=3.0
+lib scriptfree-1_1.tld=http://jakarta.apache.org/taglibs/standard/scriptfree=2.0
+lib scriptfree.tld=jakarta.tags.scriptfree=3.0
+
+lib sql-1_0-rt.tld=http://java.sun.com/jstl/sql_rt=1.2
+lib sql-1_1.tld=http://java.sun.com/jsp/jstl/sql=2.0
+lib sql.tld=jakarta.tags.sql=3.0
+tag transaction ~rt.sql.TransactionTag IF JSP dataSource:Object* isolation:String*
+tag query ~rt.sql.QueryTag IBF JSP var:String+ scope:String sql:String* dataSource:Object* startRow:int* maxRows:int*
+tag update ~rt.sql.UpdateTag IBF JSP var:String scope:String sql:String* dataSource:Object*
+tag param ~rt.sql.ParamTag IB JSP value:Object*
+tag dateParam ~rt.sql.DateParamTag I empty value:java.util.Date*+ type:String*
+tag setDataSource ~rt.sql.SetDataSourceTag I empty var:String scope:String dataSource:Object* driver:String* url:String* user:String* password:String*
+lib sql-1_0.tld=http://java.sun.com/jstl/sql=1.2
+tag transaction ~el.sql.TransactionTag IF JSP dataSource:String isolation:String
+tag query ~el.sql.QueryTag IBF JSP var:String+ scope:String sql:String dataSource:String startRow:String maxRows:String
+tag update ~el.sql.UpdateTag IBF JSP var:String scope:String sql:String dataSource:String
+tag param ~el.sql.ParamTag IB JSP value:String
+tag dateParam ~el.sql.DateParamTag I empty value:String*+ type:String*
+tag setDataSource ~el.sql.SetDataSourceTag I empty var:String scope:String dataSource:String driver:String url:String user:String password:String
+lib x-1_0-rt.tld=http://java.sun.com/jstl/xml_rt=1.2
+tag choose ~common.core.ChooseTag I JSP
+tag out ~rt.xml.ExprTag I empty select:String+ escapeXml:boolean*
+tag if ~common.xml.IfTag I JSP select:String+ var:String scope:String
+tag forEach ~common.xml.ForEachTag IF JSP var:String select:String+
+tag otherwise ~common.core.OtherwiseTag I JSP
+tag param ~rt.xml.ParamTag IB JSP name:String*+ value:Object*
+tag parse ~rt.xml.ParseTag IB JSP var:String varDom:String scope:String scopeDom:String xml:Object* systemId:String* filter:org.xml.sax.XMLFilter*
+tag set ~common.xml.SetTag I empty var:String+ select:String scope:String
+tag transform ~rt.xml.TransformTag IB JSP var:String scope:String result:javax.xml.transform.Result* xml:Object* xmlSystemId:String* xslt:Object* xsltSystemId:String*
+tag when ~common.xml.WhenTag I JSP select:String+
+lib x-1_0.tld=http://java.sun.com/jstl/xml=1.2
+tag choose ~common.core.ChooseTag I JSP
+tag out ~el.xml.ExprTag I empty select:String+ escapeXml:String
+tag if ~common.xml.IfTag I JSP select:String+ var:String scope:String
+tag forEach ~common.xml.ForEachTag IF JSP var:String select:String+
+tag otherwise ~common.core.OtherwiseTag I JSP
+tag param ~el.xml.ParamTag IB JSP name:String+ value:String
+tag parse ~el.xml.ParseTag IB JSP var:String varDom:String scope:String scopeDom:String xml:String systemId:String filter:String
+tag set ~common.xml.SetTag I empty var:String+ select:String scope:String
+tag transform ~el.xml.TransformTag IB JSP var:String scope:String result:String xml:String xmlSystemId:String xslt:String xsltSystemId:String
+tag when ~common.xml.WhenTag I JSP select:String+
+lib x-1_1.tld=http://java.sun.com/jsp/jstl/xml=2.0
+lib x.tld=jakarta.tags.xml=3.0
+tag choose ~common.core.ChooseTag I JSP
+tag out ~rt.xml.ExprTag I empty select:String+ escapeXml:boolean*
+tag if ~common.xml.IfTag I JSP select:String+ var:String scope:String
+tag forEach ~common.xml.ForEachTag IF JSP var:String select:String+ begin:int* end:int* step:int* varStatus:String
+tag otherwise ~common.core.OtherwiseTag I JSP
+tag param ~rt.xml.ParamTag IB JSP name:String*+ value:Object*
+tag parse ~rt.xml.ParseTag IB JSP var:String varDom:String scope:String scopeDom:String xml:Object* doc:Object* systemId:String* filter:org.xml.sax.XMLFilter*
+tag set ~common.xml.SetTag I empty var:String+ select:String scope:String
+tag transform ~rt.xml.TransformTag IB JSP var:String scope:String result:javax.xml.transform.Result* xml:Object* doc:Object* xmlSystemId:String* docSystemId:String* xslt:Object* xsltSystemId:String*
+tag when ~common.xml.WhenTag I JSP select:String+

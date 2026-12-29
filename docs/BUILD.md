@@ -10,7 +10,7 @@
 - JDK 17 以上（ヘルパーのコンパイル用。検証は Temurin 21.0.12 で実施）
 - 初回だけ、Maven Central（`https://repo1.maven.org/maven2/`）へのネットワーク接続
 
-C#（`src\cs`）は、起動のたびに PowerShell の `Add-Type` でコンパイルします。事前のビルドは不要です。
+C#（`src\cs`）は、起動のたびに PowerShell の `Add-Type` でコンパイルします。推測モードのプログラム（`src\java\JspAuditEstimator.java`）と、zip モードで使うヘルパーは、測定のときに利用者の JDK でコンパイルします（`src\cs\JspAuditCore.cs` の `HelperBuilder`）。どちらも事前のビルドは不要です。
 
 スクリプトの実行が無効な PC では、以下の `powershell.exe` に `-ExecutionPolicy RemoteSigned` を付けてください（その回だけ有効です）。
 
@@ -40,6 +40,7 @@ powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome <JDK 21> -OldHome <
 
 - 独立した組を並行して動かし、結果を `tests\results\*.json` と `RESULTS.md` に残します。同時に動かす数は、論理プロセッサの半分までに抑えます。
 - 画面の試験は `-Group Gui`、配布 ZIP の試験は `-Group Zip` を付けて実行します。画面の試験には対話できるデスクトップが必要で、実行中は実際に画面と Excel が開きます。
+- 推測モードと zip モードの試験は `Modes-Estimate` と `Modes-Zip` です。Base64 の JAR をすべて除いたツールの写しで動かします。zip は、同梱の公開版 JAR から作ります。本物の zip で試すときは、`tests\Test-Modes.ps1 -Part Zip` に `-OldZip` `-NewZip` `-NewManagerZip` を渡します。
 - 稼働中の検証用 EAP が生成した class と照合するときは `tests\Compare-LiveServer.ps1` を使います。
 
 試験用のタグクラス（`tests\fixtures\test-classes.jar.b64`）を変えたときは、`tests\Build-Fixtures.ps1` で作り直します。

@@ -12,7 +12,7 @@
     powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome <JDK21> -OldHome D:\eap-8.1.0 -NewHome D:\eap-8.1.9
 #>
 param([Parameter(Mandatory = $true)][string]$JdkHome, [string]$OldHome, [string]$NewHome, [string]$WorkRoot, [string]$ToolRoot, [string]$ResultDir,
-    [string[]]$Group = @('Unit', 'Public', 'Passive-NoJdk', 'Passive-Input', 'Passive-Output', 'Existing-Provenance', 'Existing-Damaged', 'Existing-Mapping', 'Trap-Stuck', 'Trap-Cancel', 'Product-Both', 'Product-Single', 'Product-Wrong', 'Bat', 'Excel'), [int]$Parallel = 0)
+    [string[]]$Group = @('Unit', 'Public', 'Passive-NoJdk', 'Passive-Input', 'Passive-Output', 'Existing-Provenance', 'Existing-Damaged', 'Existing-Mapping', 'Trap-Stuck', 'Trap-Cancel', 'Product-Both', 'Product-Single', 'Product-Wrong', 'Modes-Estimate', 'Modes-Zip', 'Bat', 'Excel'), [int]$Parallel = 0)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 # 組どうしは独立。重い処理（ツール本体の起動）の同時数は、TestLib の Start-Audit が PC 全体で論理プロセッサの半分までに抑える（実測では、それ以上に増やすとかえって遅くなる）

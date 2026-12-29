@@ -273,7 +273,7 @@ function New-DistZip([string]$OutDir) {
 
     # --- 検査 ---
     $bad = New-Object System.Collections.ArrayList
-    foreach ($n in 'Start-JspAudit.bat', 'JspAudit.ps1', 'README.md', 'modules\JspAudit.Core.psm1', 'modules\JspAudit.Gui.psm1', 'src\cs\JspAuditCore.cs', 'src\cs\JspAuditReport.cs', 'src\java\JspAuditHelper.java', 'docs\startup-help.txt', 'docs\startup-10.txt', 'docs\startup-11.txt', 'docs\startup-12.txt', 'docs\startup-13.txt', 'docs\BUILD.md',
+    foreach ($n in 'Start-JspAudit.bat', 'JspAudit.ps1', 'README.md', 'modules\JspAudit.Core.psm1', 'modules\JspAudit.Gui.psm1', 'src\cs\JspAuditCore.cs', 'src\cs\JspAuditReport.cs', 'src\java\JspAuditHelper.java', 'src\java\JspAuditEstimator.java', 'engine\estimate\api-stubs.txt', 'engine\estimate\taglibs.txt', 'docs\startup-help.txt', 'docs\startup-10.txt', 'docs\startup-11.txt', 'docs\startup-12.txt', 'docs\startup-13.txt', 'docs\BUILD.md',
         'engine\helper\jspaudit-boot.jar.b64', 'engine\helper\jspaudit-launch.jar.b64', 'engine\helper\jspaudit-engine.jar.b64', 'engine\jars.sha256', 'engine\public\catalog.json', 'engine\eap-implicit-modules.tsv',
         'engine\licenses\THIRD-PARTY.md', 'build\dependencies.json', 'build\Build.ps1', 'tests\Run-Tests.ps1', 'tests\New-TestWar.ps1', 'tests\results\RESULTS.md') {
         if (@($files | Where-Object { $_.Rel -eq $n }).Count -eq 0) { [void]$bad.Add("必要なファイルがない: $n") }
