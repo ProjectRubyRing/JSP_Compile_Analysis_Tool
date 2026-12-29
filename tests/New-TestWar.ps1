@@ -2,9 +2,9 @@
 .SYNOPSIS
     試験用の WAR を作る。何度実行しても同じ中身になる。
 .DESCRIPTION
-    JDK も EAP も使わない（タグのクラスは fixtures\test-classes.jar.b64 から取り出す）。
+    タグを使う場合は、先に tests\Build-Fixtures.ps1 を実行しておく。
       main.war      文字コード・取込・タグ・内部クラス・上限付近・各種エラーをまとめた WAR
-      patterns.war  スクリプトレット・JSTL・タグの書き方をいろいろ混ぜた WAR（推測モードの誤差を測る）
+      patterns.war  スクリプトレット・JSTL・タグの書き方をいろいろ混ぜた WAR（憶測モードの誤差を測る）
       steps.war     反復出力を段階的に増やし、上限の手前から超過までを並べた WAR
       empty.war     JSP がない WAR
       broken.war    途中で切れた WAR
@@ -25,7 +25,11 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
-$fixtures = [Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\test-classes.jar.b64')))
+if (@($Name | Where-Object { $_ -in 'main', 'halt', 'hang' }).Count) {
+    $fixtureJar = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\cache\fixtures\test-classes.jar'
+    if (-not (Test-Path -LiteralPath $fixtureJar)) { throw '先に tests\Build-Fixtures.ps1 -JdkHome <JDK> を実行してください。' }
+    $fixtures = [IO.File]::ReadAllBytes($fixtureJar)
+}
 $stamp = New-Object DateTimeOffset(2026, 1, 2, 3, 4, 6, [TimeSpan]::FromHours(9))
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [void][IO.Directory]::CreateDirectory($OutDir)
@@ -261,7 +265,7 @@ function New-TrapWar([string]$Path, [string]$Tag) {
 }
 
 function New-PatternsWar([string]$Path) {
-    # 推測モードの誤差を測るための、いろいろな書き方の JSP。big は決まった順に 9 種類の部品を並べる
+    # 憶測モードの誤差を測るための、いろいろな書き方の JSP。big は決まった順に 9 種類の部品を並べる
     New-Zip $Path {
         param($z)
         Add-Text $z 'WEB-INF/web.xml' '<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.0"/>'

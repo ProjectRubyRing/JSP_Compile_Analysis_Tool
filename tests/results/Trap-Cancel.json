@@ -1,7 +1,7 @@
 {
     "group":  "Trap-Cancel",
-    "finishedAt":  "2026-12-29 03:50:21",
-    "seconds":  34.4,
+    "finishedAt":  "2026-12-30 03:46:52",
+    "seconds":  29.1,
     "passed":  4,
     "failed":  0,
     "skipped":  0,
@@ -12,11 +12,11 @@
                       "result":  "合格",
                       "expected":  "True/中止/True/True/29",
                       "actual":  "True/中止/True/True/29",
-                      "evidence":  "利用者が中止した。未処理 26 件（処理済み 3、未処理 26）"
+                      "evidence":  "利用者が中止した。未処理 25 件（処理済み 4、未処理 25）"
                   },
                   {
                       "id":  "F-cancel-process",
-                      "title":  "起動した JVM だけを終了し、残さない",
+                      "title":  "中止すると、この実行で起動した JVM が終了する",
                       "result":  "合格",
                       "expected":  "1/0",
                       "actual":  "1/0",
@@ -36,7 +36,7 @@
                       "result":  "合格",
                       "expected":  "完了/完了",
                       "actual":  "完了/完了",
-                      "evidence":  "<作業場所>\\Trap-Cancel\\out-trap\\JspAudit_steps_20261229_035003\\data\\result.json"
+                      "evidence":  "<作業場所>\\Trap-Cancel\\out-trap\\JspAudit_steps_20261230_034638\\data\\result.json"
                   }
               ]
 }

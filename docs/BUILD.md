@@ -1,77 +1,81 @@
-# ビルド手順
+# ビルドと試験
 
-配布 ZIP には組立て済みの一式が入っています。ここに書く作業は、ソースを変えたときや、依存を入れ替えるときだけ必要です。
+Windows 11 x64 の Windows PowerShell 5.1（`powershell.exe`）を使い、ツールを展開したフォルダーの直下で実行します。組織の実行ポリシーに従ってください。
 
-リポジトリと配布 ZIP には、バイナリを入れません。JAR と Excel は Base64 のテキスト（`*.b64`）にします（「4. バイナリと Base64 を変換する」）。
+## 1. 配布 ZIP の作成
 
-## 必要なもの
-
-- Windows 11 x64、Windows PowerShell 5.1
-- JDK 17 以上（ヘルパーのコンパイル用。検証は Temurin 21.0.12 で実施）
-- 初回だけ、Maven Central（`https://repo1.maven.org/maven2/`）へのネットワーク接続
-
-C#（`src\cs`）は、起動のたびに PowerShell の `Add-Type` でコンパイルします。推測モードのプログラム（`src\java\JspAuditEstimator.java`）と、zip モードで使うヘルパーは、測定のときに利用者の JDK でコンパイルします（`src\cs\JspAuditCore.cs` の `HelperBuilder`）。どちらも事前のビルドは不要です。
-
-スクリプトの実行が無効な PC では、以下の `powershell.exe` に `-ExecutionPolicy RemoteSigned` を付けてください（その回だけ有効です）。
-
-## 1. 公開版エンジンとヘルパーを作る
-
-```
-powershell.exe -NoProfile -File build\Build.ps1 -Task Engine -JdkHome "C:\Program Files\Java\jdk-21"
-```
-
-1. `build\dependencies.json` に書かれた座標の JAR を取得し、**SHA-256 を照合**します。一致しなければ止まります。
-2. Base64 のテキスト（`*.jar.b64`）にして、JBoss Modules 形式で `engine\public` に配置し、`engine\licenses` に一覧とライセンス本文を書き出します。
-3. `src\java\JspAuditHelper.java` をコンパイルし、クラス名で 3 つに分けて `engine\helper\*.jar.b64` を作ります。JAR 内の時刻は固定なので、同じ JDK なら同じ中身になります。
-4. すべての JAR の SHA-256 を `engine\jars.sha256` に書きます。ツールは、作業フォルダーへ復元した JAR をこの一覧と照合してから使います（`src\cs\JspAuditCore.cs` の `BundledJars`）。
-
-| オプション | 内容 |
-|---|---|
-| `-HelperOnly` | ヘルパーだけを作り直す |
-| `-Offline` | ネットワークを使わない。`build\cache` に無い JAR があれば失敗する |
-
-依存を入れ替えるときは、`dependencies.json` の座標と SHA-256、`modules` の依存関係、`profiles` の根拠（`basis`）を直し、試験をすべて実行してください。
-
-## 2. 試験する
-
-```
-powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome <JDK 21> -OldHome <EAP 8.1.0> -NewHome <EAP 8.1.9>
-```
-
-- 独立した組を並行して動かし、結果を `tests\results\*.json` と `RESULTS.md` に残します。同時に動かす数は、論理プロセッサの半分までに抑えます。
-- 画面の試験は `-Group Gui`、配布 ZIP の試験は `-Group Zip` を付けて実行します。画面の試験には対話できるデスクトップが必要で、実行中は実際に画面と Excel が開きます。
-- 推測モードと zip モードの試験は `Modes-Estimate` と `Modes-Zip` です。Base64 の JAR をすべて除いたツールの写しで動かします。zip は、同梱の公開版 JAR から作ります。本物の zip で試すときは、`tests\Test-Modes.ps1 -Part Zip` に `-OldZip` `-NewZip` `-NewManagerZip` を渡します。
-- 稼働中の検証用 EAP が生成した class と照合するときは `tests\Compare-LiveServer.ps1` を使います。
-
-試験用のタグクラス（`tests\fixtures\test-classes.jar.b64`）を変えたときは、`tests\Build-Fixtures.ps1` で作り直します。
-
-## 3. 配布 ZIP を作る
-
-```
+```powershell
 powershell.exe -NoProfile -File build\Build.ps1 -Task DistZip
 ```
 
-次を確かめてから `dist\JspAudit_v<版>.zip` を作ります。1 つでも満たさなければ作りません。
+既定では `dist\JspAudit_v<版>.zip` と、ZIP 全体の SHA-256 を記した `.zip.sha256` を出力します。`-OutDir` で保存先を変更できます。版は `modules\JspAudit.Core.psm1` の `$script:Version` です。
 
-- `ps1`／`psm1` が UTF-8（BOM 付き）と CRLF、`bat` が ASCII と CRLF である
-- バイナリファイルが混ざっていない
-- 復元した JAR が `engine\jars.sha256` と一致し、`engine\public` のものは `dependencies.json` の SHA-256 とも一致する
-- 製品の JAR（`-redhat-` が付く版）が混ざっていない
-- 必要なファイルがそろっている
+- 必須ファイルの有無、バイナリの混入、パス長、スクリプトの文字コードと改行を検査します。PowerShell は UTF-8（BOM 付き）、BAT は ASCII、いずれも CRLF です。
+- 起動ファイル、ソース、定義、説明書、ビルドと試験のスクリプト、試験用の依存一覧を収録します。各ファイルの相対パスと SHA-256 は ZIP 内の `FILES.sha256` に記録します。
+- EAP の製品ファイル、試験結果、取得キャッシュ、生成した WAR・JAR は配布しません。配布 ZIP の作成に JDK やネットワーク接続は不要です。
 
-ZIP の中の `FILES.sha256` は、各ファイルの SHA-256 の一覧です。
+## 2. 解析時のビルド
 
-サンプルの報告書は `build\Build.ps1 -Task Sample` で作り直せます。値は試験用 WAR の測定結果のままで、パスの表記だけを置き換えます。
+利用者が事前にビルドする必要はありません。起動時に `modules\JspAudit.Core.psm1` が `src\cs` の C# ソースを読み、`Add-Type` でコンパイルします。
 
-版を変えるときは、`modules\JspAudit.Core.psm1` の `$script:Version` を直します。
+コンパイルを伴う解析には JDK 17 以上（推奨 21）が必要です。`JspAuditCore.cs` の `HelperBuilder` は選択した方式に必要な Java プログラムを作成します。
 
-## 4. バイナリと Base64 を変換する
+| 方式 | ソース | 使用するもの |
+|---|---|---|
+| zip モード | `src\java\JspAuditHelper.java` | 指定した EAP の ZIP から取り出した JBoss Modules、Jastow、ECJ など |
+| 憶測モード | `src\java\JspAuditEstimator.java` | JDK の javac、`engine\estimate` の API 宣言とタグ定義 |
 
-上のスクリプトは自動で変換します。手で変換するときは、次のコマンドを使います。`*.b64` を渡すと元のファイルに戻し、それ以外を渡すと `*.b64` を作ります。
+Java プログラムはソース、JDK の実行時バージョン、コンパイルに使う JAR の内容に応じて作り直します。新規作成した状態で試すには、空のフォルダーを `-WorkDir` に指定します。
 
+## 3. 自動試験
+
+単体試験は外部ライブラリを取得せずに実行できます。
+
+```powershell
+powershell.exe -NoProfile -File tests\Test-Unit.ps1
 ```
-powershell.exe -NoProfile -File build\Build.ps1 -Task Base64 samples\*.b64 -OutDir C:\work
-powershell.exe -NoProfile -File build\Build.ps1 -Task Base64 C:\work\new.jar -OutDir engine\helper
+
+既定の試験をまとめて実行するには、JDK のフォルダーを指定します。
+
+```powershell
+powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome "C:\Program Files\Java\jdk-21"
 ```
 
-中身は 76 文字ごとに改行した普通の Base64 なので、ほかのツールでも復元できます。`*.jar` や `*.xlsx` などは `.gitignore` に入れてあり、誤って登録されません。
+1. `tests\Build-Fixtures.ps1` が `tests\fixtures\dependencies.json` に記載された試験用 JAR を `build\cache` に用意します。足りないファイルは Maven Central から取得し、SHA-256 の不一致があれば停止します。これらの依存は試験専用です。
+2. 試験用のタグなどをソースからコンパイルします。EAP 本体、Maven リポジトリ、補助ファイルの構造を模した ZIP と、破損・不足のある試験用 ZIP を `build\cache\fixtures` に作成します。
+3. 各試験が必要な WAR を生成します。コンパイル、既存生成物、異常入力、中止、同時実行、報告書などを確認し、両版の実測値と推定値を比較します。製品 ZIP による照合と実際の Excel による表示確認には、別途その環境が必要です。
+
+キャッシュを準備してからネットワークを使わずに試験する場合は、次のように実行します。
+
+```powershell
+powershell.exe -NoProfile -File tests\Build-Fixtures.ps1 -JdkHome "D:\jdk-21"
+powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome "D:\jdk-21" -Offline -Parallel 2
+```
+
+`-Group` で対象を絞れます。例えば `Modes-Estimate` は推定誤差と状態の比較、`Modes-Zip` は ZIP の種類・版・不足・破損・再利用、`Compile` はコンパイル結果と帳票の照合を行います。
+
+## 4. 製品 ZIP と実機を使う試験
+
+製品 ZIP を指定すると、試験用 ZIP による検証に加えて、指定した製品と試験用 ZIP で生成した結果を照合します。旧版と新版は片方だけでも指定できます。
+
+```powershell
+powershell.exe -NoProfile -File tests\Run-Tests.ps1 -Group Modes-Zip -JdkHome D:\jdk-21 -OldZip D:\zip\jboss-eap-8.1.0.zip -NewZip D:\zip\jboss-eap-8.1.9-maven-repository.zip -NewManagerZip D:\zip\jboss-eap-8.1.9-installation-manager.zip
+```
+
+稼働中の検証用 EAP が生成した class と照合するときは、`tests\Compare-LiveServer.ps1` 冒頭の手順に従い、同じ WAR、製品 ZIP、回収した class を指定します。
+
+```powershell
+powershell.exe -NoProfile -File tests\Run-Tests.ps1 -Group Zip -JdkHome D:\jdk-21
+powershell.exe -NoProfile -File tests\Run-Tests.ps1 -Group Excel -JdkHome D:\jdk-21
+powershell.exe -NoProfile -File tests\Run-Tests.ps1 -Group Gui -JdkHome D:\jdk-21
+```
+
+- `Zip` は配布 ZIP の試験です。先に第 1 節のコマンドで `dist` に作成します。展開後のハッシュ、JDK だけでの動作、実行後のファイルの変化を確認します。
+- `Excel` はファイル内部を検査し、Microsoft Excel を利用できる場合は実際に開いて修復の有無と書式・印刷設定を確認します。
+- `Gui` は実際に画面を操作します。対話可能なデスクトップで単独で実行してください。
+
+## 5. 結果の確認
+
+`tests\Run-Tests.ps1` は、既定で `tests\results` に組ごとの JSON とログを保存し、`RESULTS.md` に集計します。各組の最終結果が残るため、実行日時と「未実施」の理由を確認してください。今回の試験だけを集計する場合は、空のフォルダーを `-ResultDir` に指定します。
+
+`-WorkRoot` を指定すると試験用の作業ファイルを残します。省略すると、実行用に作成した一時フォルダーを終了時に削除します。ログや作業ファイルには端末上のパスが含まれるため、共有前に内容を確認してください。

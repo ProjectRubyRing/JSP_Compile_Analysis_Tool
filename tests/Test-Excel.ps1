@@ -11,14 +11,19 @@ Start-TestGroup 'Excel' $ResultDir
 $wars = Join-Path $WorkRoot 'wars-excel'
 [void](& (Join-Path $PSScriptRoot 'New-TestWar.ps1') -OutDir $wars -Name main, broken, empty)
 $run = @{}
-foreach ($n in 'main', 'broken', 'empty') { $run[$n] = Start-Audit @{ War = (Join-Path $wars "$n.war"); OutDir = (Join-Path $WorkRoot 'out-excel'); WorkDir = (Join-Path $WorkRoot 'work-excel'); Mode = 'Passive' } $ToolRoot }
+foreach ($n in 'main', 'broken', 'empty') { $run[$n] = Start-Audit @{ War = (Join-Path $wars "$n.war"); OutDir = (Join-Path $WorkRoot 'out-excel'); WorkDir = (Join-Path $WorkRoot 'work-excel'); Java = $JdkHome } $ToolRoot }
 $books = [ordered]@{}
-foreach ($f in & (Join-Path $ToolRoot 'build\Build.ps1') -Task Base64 (Join-Path $ToolRoot 'samples\*.b64') -OutDir (Join-Path $WorkRoot 'samples')) { $books["サンプル $(Split-Path -Leaf $f)"] = $f }
+$zips = Get-FixtureZips
+foreach ($mode in 'Estimate', 'Zip') {
+    $a = @{ War = (Join-Path $wars 'main.war'); OutDir = (Join-Path $WorkRoot 'out-excel'); WorkDir = (Join-Path $WorkRoot 'work-excel'); Java = $JdkHome; TrustWar = $true; Mode = $mode }
+    if ($mode -eq 'Zip') { $a += $zips }
+    $books[$mode] = (Invoke-Audit $a $ToolRoot).Info.excel
+}
 $books['コンパイルなし（棚卸しのみ）'] = (Wait-Audit $run.main).Info.excel
 $books['壊れた WAR'] = (Wait-Audit $run.broken).Info.excel
 $books['JSP がない WAR'] = (Wait-Audit $run.empty).Info.excel
 
-$has = Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\Excel.Application'
+$unavailable = if (-not (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\Excel.Application')) { 'Microsoft Excel がインストールされていません。' }
 foreach ($k in $books.Keys) {
     # 白・黒・グレーだけか（R = G = B か）を、書式の定義で確かめる
     $z = [IO.Compression.ZipFile]::OpenRead($books[$k])
@@ -32,8 +37,15 @@ foreach ($k in $books.Keys) {
         $macro = @($z.Entries | Where-Object { $_.FullName -like '*vba*' -or $_.FullName -like '*externalLink*' }).Count
     } finally { $z.Dispose() }
     Add-Case "G-mono-$k" "配色が白・黒・グレーだけで、マクロも外部リンクもない: $k" '/0' "$(($color | Select-Object -Unique) -join ',')/$macro"
-    if (-not $has) { Add-Skipped "G-excel-$k" "Excel で開く: $k" 'Microsoft Excel がない。Excel がある PC で tests\Run-Tests.ps1 -Group Excel を実行する。期待: 修復なしで開く'; continue }
-    $o = @(& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File (Join-Path $PSScriptRoot 'tools\Test-ExcelFile.ps1') -Path $books[$k])
+    if (-not $unavailable) {
+        $o = @(& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File (Join-Path $PSScriptRoot 'tools\Test-ExcelFile.ps1') -Path $books[$k])
+        if ($LASTEXITCODE -eq 2 -and $o -like '*0x80080005*') { $unavailable = 'Excel を起動できませんでした（0x80080005）。' }
+    }
+    if ($unavailable) {
+        Add-Skipped "G-excel-$k" "Excel で開く: $k" "$unavailable Excel を使用できる環境で tests\Run-Tests.ps1 -Group Excel を実行してください。"
+        continue
+    }
+    if (-not $o.Count) { throw "Excel の確認結果を取得できませんでした（$k、終了コード $LASTEXITCODE）。" }
     Add-Case "G-excel-$k" "Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: $k" 'OK' $(if ($o[-1] -like 'OK:*') { 'OK' } else { ($o | Where-Object { $_ -like 'NG:*' }) -join ' / ' }) ($o[0])
 }
 Complete-TestGroup

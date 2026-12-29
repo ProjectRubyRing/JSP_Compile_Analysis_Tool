@@ -6,11 +6,11 @@
       1. 検証用の EAP に、照合したい WAR を配備する（業務サーバーでは行わない）。
       2. 各 JSP を「?jsp_precompile=true」付きで開き、サーバーに翻訳・コンパイルさせる。
       3. サーバーの standalone\tmp\<WAR 名>\org を、フォルダーごと別の場所へコピーする。
-      4. 本スクリプトへ WAR・EAP_HOME・コピーした場所を渡す。
+      4. 本スクリプトへ WAR・EAP の ZIP・コピーした場所を渡す。
     本スクリプトはサーバーへ接続しない。サーバーのファイルも変更しない。
 #>
 param([Parameter(Mandatory = $true)][string]$War, [Parameter(Mandatory = $true)][string]$JdkHome, [Parameter(Mandatory = $true)][string]$WorkRoot,
-    [string]$OldHome, [string]$OldClasses, [string]$OldConfig, [string]$NewHome, [string]$NewClasses, [string]$NewConfig, [string]$Name = 'Live', [string]$ResultDir, [string]$ToolRoot)
+    [string]$OldZip, [string]$OldClasses, [string]$OldConfig, [string]$NewZip, [string]$NewManagerZip, [string]$NewClasses, [string]$NewConfig, [string]$Name = 'Live', [string]$ResultDir, [string]$ToolRoot)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 if (-not $ResultDir) { $ResultDir = Join-Path $PSScriptRoot 'results' }
@@ -19,14 +19,17 @@ Import-Module (Join-Path $ToolRoot 'modules\JspAudit.Core.psm1') -Force -Disable
 Import-Module (Join-Path $PSScriptRoot 'lib\TestLib.psm1') -Force -DisableNameChecking
 Import-JspAuditCore
 Start-TestGroup $Name $ResultDir
+if (-not $OldZip -and -not $NewZip) { throw '照合する版の EAP の ZIP と class を指定してください。' }
+if ([bool]$OldZip -ne [bool]$OldClasses -or [bool]$NewZip -ne [bool]$NewClasses) { throw '製品 ZIP と実サーバーから回収した class は版ごとに組で指定してください。' }
 $sha = (Get-FileHash -LiteralPath $War).Hash.ToLowerInvariant()
-$a = @{ War = $War; OutDir = (Join-Path $WorkRoot "out-$Name"); WorkDir = (Join-Path $WorkRoot "work-$Name"); Java = $JdkHome; TrustWar = $true; Mode = 'Product' }
+$a = @{ War = $War; OutDir = (Join-Path $WorkRoot "out-$Name"); WorkDir = (Join-Path $WorkRoot "work-$Name"); Java = $JdkHome; TrustWar = $true; Mode = 'Zip' }
+if ($NewManagerZip) { $a.NewManagerZip = $NewManagerZip }
 $sides = @()
-foreach ($s in @(@('old', '8.1.0', $OldHome, $OldClasses, $OldConfig, 'Old'), @('new', '8.1.9', $NewHome, $NewClasses, $NewConfig, 'New'))) {
+foreach ($s in @(@('old', '8.1.0', $OldZip, $OldClasses, $OldConfig, 'Old'), @('new', '8.1.9', $NewZip, $NewClasses, $NewConfig, 'New'))) {
     if (-not $s[2]) { continue }
     $p = Join-Path $WorkRoot "provenance-$Name-$($s[0]).txt"; [void][IO.Directory]::CreateDirectory($WorkRoot)
     [IO.File]::WriteAllText($p, "war.sha256=$sha`r`nproduct.version=$($s[1])`r`ngeneration=検証用サーバーが生成した class（$(Get-Date -Format 'yyyy-MM-dd HH:mm') に照合）`r`n")
-    $a["$($s[5])Home"] = $s[2]; $a["$($s[5])Classes"] = $s[3]; $a["$($s[5])Provenance"] = $p
+    $a["$($s[5])Zip"] = $s[2]; $a["$($s[5])Classes"] = $s[3]; $a["$($s[5])Provenance"] = $p
     if ($s[4]) { $a["$($s[5])Config"] = $s[4] }
     $sides += , $s
 }

@@ -1,8 +1,8 @@
 {
-    "group":  "Public",
-    "finishedAt":  "2026-12-29 03:50:52",
-    "seconds":  68.2,
-    "passed":  73,
+    "group":  "Compile",
+    "finishedAt":  "2026-12-30 03:45:14",
+    "seconds":  45.9,
+    "passed":  72,
     "failed":  0,
     "skipped":  0,
     "cases":  [
@@ -12,7 +12,7 @@
                       "result":  "合格",
                       "expected":  "1",
                       "actual":  "1",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "A-class",
@@ -20,31 +20,15 @@
                       "result":  "合格",
                       "expected":  "True/True/True",
                       "actual":  "True/True/True",
-                      "evidence":  "<作業場所>\\Public\\work-public\\20261229-035023-cfef20\\lane_refNew\\scratch\\r1\\b2\\org\\apache\\jsp\\view\\a_jsp.class"
-                  },
-                  {
-                      "id":  "A-product-blank",
-                      "title":  "製品 2 版には値を転記しない（全ページ未測定・値なし）",
-                      "result":  "合格",
-                      "expected":  "0",
-                      "actual":  "0",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
-                  },
-                  {
-                      "id":  "A-product-diff-blank",
-                      "title":  "製品どうしの差分はすべて空欄",
-                      "result":  "合格",
-                      "expected":  "0",
-                      "actual":  "0",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\work-compile\\20261230-034445-13856d\\lane_new\\scratch\\r1\\b2\\org\\apache\\jsp\\view\\a_jsp.class"
                   },
                   {
                       "id":  "A-engine",
-                      "title":  "同梱の Jastow / ECJ（Base64 から復元した JAR）だけを読み込んだ（製品 JAR ではない）",
+                      "title":  "両版の ZIP に指定した Jastow を読み込む",
                       "result":  "合格",
-                      "expected":  "2.2.8.Final,2.2.10.Final/0",
-                      "actual":  "2.2.8.Final,2.2.10.Final/0",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "expected":  "2.2.8.Final,2.2.10.Final",
+                      "actual":  "2.2.8.Final,2.2.10.Final",
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "A-not-copied",
@@ -52,14 +36,14 @@
                       "result":  "合格",
                       "expected":  "True",
                       "actual":  "True",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "A-war-unchanged",
                       "title":  "原本の WAR を変更しない",
                       "result":  "合格",
-                      "expected":  "EB1FE6B774ECE816B51A198015022135AC53368FDA80DF1E4B444EB6114174F7",
-                      "actual":  "EB1FE6B774ECE816B51A198015022135AC53368FDA80DF1E4B444EB6114174F7",
+                      "expected":  "B033318416C6047976250AEBC9B1918B14365A67A5A643D78E6CC63DFFD6985F",
+                      "actual":  "B033318416C6047976250AEBC9B1918B14365A67A5A643D78E6CC63DFFD6985F",
                       "evidence":  ""
                   },
                   {
@@ -68,7 +52,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/legacy/sjis.jsp",
@@ -76,7 +60,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/view/a.jsp",
@@ -84,7 +68,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/admin/a.jsp",
@@ -92,7 +76,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/view/A.jsp",
@@ -100,7 +84,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/WEB-INF/jsp/hidden.jsp",
@@ -108,7 +92,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/doc/page.jspx",
@@ -116,7 +100,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/named/entry.page",
@@ -124,7 +108,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/extra/report.mapped",
@@ -132,7 +116,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/lib/from-jar.jsp",
@@ -140,7 +124,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/tag/jstl.jsp",
@@ -148,7 +132,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/tag/scripting-var.jsp",
@@ -156,7 +140,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/tag/tagfile.jsp",
@@ -164,7 +148,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/WEB-INF/tags/box.tag",
@@ -172,7 +156,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-/WEB-INF/tags/xml.tagx",
@@ -180,7 +164,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-WEB-INF/lib/test-tags.jar!/META-INF/tags/panel.tag",
@@ -188,7 +172,7 @@
                       "result":  "合格",
                       "expected":  "完全測定",
                       "actual":  "完全測定",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-case",
@@ -196,7 +180,7 @@
                       "result":  "合格",
                       "expected":  "org.apache.jsp.view.a_jsp/org.apache.jsp.view.A_jsp/True",
                       "actual":  "org.apache.jsp.view.a_jsp/org.apache.jsp.view.A_jsp/True",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "C-big-source",
@@ -439,12 +423,12 @@
                       "evidence":  ""
                   },
                   {
-                      "id":  "E-ref-newly",
-                      "title":  "公開版どうしで「旧構成で成功 → 新構成で超過」を検出",
+                      "id":  "E-newly",
+                      "title":  "ZIP の実測で「旧構成で成功 → 新構成で超過」を検出",
                       "result":  "合格",
                       "expected":  "/limit/new-over.jsp",
                       "actual":  "/limit/new-over.jsp",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\data\\result.json"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\data\\result.json"
                   },
                   {
                       "id":  "E-java-saved",
@@ -455,36 +439,20 @@
                       "evidence":  ""
                   },
                   {
-                      "id":  "E-steps-refOld",
-                      "title":  "段階を上げると、95% 以上の成功例と実際の超過の両方が出る。超過に数値は出ず、後のページも続く（refOld）",
+                      "id":  "E-steps-old",
+                      "title":  "段階を上げると、95% 以上の成功例と実際の超過の両方が出る。超過に数値は出ず、後のページも続く（old）",
                       "result":  "合格",
                       "expected":  "True/True/0/完全測定",
                       "actual":  "True/True/0/完全測定",
                       "evidence":  "最大の成功 65503、超過 7 件"
                   },
                   {
-                      "id":  "E-steps-refNew",
-                      "title":  "段階を上げると、95% 以上の成功例と実際の超過の両方が出る。超過に数値は出ず、後のページも続く（refNew）",
+                      "id":  "E-steps-new",
+                      "title":  "段階を上げると、95% 以上の成功例と実際の超過の両方が出る。超過に数値は出ず、後のページも続く（new）",
                       "result":  "合格",
                       "expected":  "True/True/0/完全測定",
                       "actual":  "True/True/0/完全測定",
                       "evidence":  "最大の成功 65503、超過 9 件"
-                  },
-                  {
-                      "id":  "A-total-refOld",
-                      "title":  "状態別の合計が対象数と一致（refOld）",
-                      "result":  "合格",
-                      "expected":  "51",
-                      "actual":  "51",
-                      "evidence":  ""
-                  },
-                  {
-                      "id":  "A-total-refNew",
-                      "title":  "状態別の合計が対象数と一致（refNew）",
-                      "result":  "合格",
-                      "expected":  "51",
-                      "actual":  "51",
-                      "evidence":  ""
                   },
                   {
                       "id":  "A-total-old",
@@ -508,7 +476,7 @@
                       "result":  "合格",
                       "expected":  "359/0",
                       "actual":  "359/0",
-                      "evidence":  "<作業場所>\\Public\\independent.tsv"
+                      "evidence":  "<作業場所>\\Compile\\independent.tsv"
                   },
                   {
                       "id":  "D-javap",
@@ -516,7 +484,7 @@
                       "result":  "合格",
                       "expected":  "63823/return",
                       "actual":  "63823/return",
-                      "evidence":  "<作業場所>\\Public\\work-public\\20261229-035023-cfef20\\lane_refNew\\scratch\\r1\\b1\\org\\apache\\jsp\\limit\\near_002d95_jsp.class"
+                      "evidence":  "<作業場所>\\Compile\\work-compile\\20261230-034445-13856d\\lane_new\\scratch\\r1\\b1\\org\\apache\\jsp\\limit\\near_002d95_jsp.class"
                   },
                   {
                       "id":  "C-ties",
@@ -524,7 +492,7 @@
                       "result":  "合格",
                       "expected":  "t1,t2/1",
                       "actual":  "t1,t2/1",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\JspAudit_main_20261229_035023.xlsx"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\JspAudit_main_20261230_034445.xlsx"
                   },
                   {
                       "id":  "G-methods",
@@ -532,7 +500,7 @@
                       "result":  "合格",
                       "expected":  "727/1203160",
                       "actual":  "727/1203160",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\JspAudit_main_20261229_035023.xlsx"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\JspAudit_main_20261230_034445.xlsx"
                   },
                   {
                       "id":  "G-list",
@@ -540,7 +508,7 @@
                       "result":  "合格",
                       "expected":  "0",
                       "actual":  "0",
-                      "evidence":  "<作業場所>\\Public\\out-public\\JspAudit_main_20261229_035023\\JspAudit_main_20261229_035023.xlsx"
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\JspAudit_main_20261230_034445.xlsx"
                   },
                   {
                       "id":  "G-derived",
@@ -559,14 +527,6 @@
                       "evidence":  ""
                   },
                   {
-                      "id":  "G-label",
-                      "title":  "「公開版で実測・EAP への適用は参考」を、結果を載せる全シートに表示する",
-                      "result":  "合格",
-                      "expected":  "",
-                      "actual":  "",
-                      "evidence":  ""
-                  },
-                  {
                       "id":  "G-sheets",
                       "title":  "9 シートがそろう",
                       "result":  "合格",
@@ -575,19 +535,51 @@
                       "evidence":  ""
                   },
                   {
-                      "id":  "G-02-blank",
-                      "title":  "02 の製品側の差・M はすべて空欄",
+                      "id":  "E-product-newly",
+                      "title":  "ZIP で「8.1.0 で成功 → 8.1.9 でメソッド長超過」",
+                      "result":  "合格",
+                      "expected":  "1/61951/上限超過・コンパイル失敗/差は空欄",
+                      "actual":  "1/61951/上限超過・コンパイル失敗/差は空欄",
+                      "evidence":  "旧版では上限内（最大 61,951 バイト、残り 3,584 バイト）でしたが、新版では _jspService(HttpServletRequest, HttpServletResponse) が上限を超えます。"
+                  },
+                  {
+                      "id":  "E-product-danger",
+                      "title":  "ZIP で「通常 → 危険」。差は 8.1.9 − 8.1.0",
+                      "result":  "合格",
+                      "expected":  "3/22032",
+                      "actual":  "3/22032",
+                      "evidence":  "旧版は「通常」、新版は「危険」です（残り 2,084 バイト、旧版との差 +22,032 バイト）。"
+                  },
+                  {
+                      "id":  "B-sign",
+                      "title":  "全行の差分の符号と値を再計算して一致",
                       "result":  "合格",
                       "expected":  "0",
                       "actual":  "0",
                       "evidence":  ""
                   },
                   {
-                      "id":  "G-01-banner",
-                      "title":  "概要の上部に参考測定であることを表示",
+                      "id":  "G-02-diff",
+                      "title":  "02 の差分（50 行）が元データと一致し、測れない行は空欄",
                       "result":  "合格",
-                      "expected":  "True",
-                      "actual":  "True",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\JspAudit_main_20261230_034445.xlsx"
+                  },
+                  {
+                      "id":  "G-02-order",
+                      "title":  "02 の並び順",
+                      "result":  "合格",
+                      "expected":  "旧成功→新メソッド長超過,その他のメソッド長超過,新版で危険域に移行,危険・警告・注意,その他,要確認",
+                      "actual":  "旧成功→新メソッド長超過,その他のメソッド長超過,新版で危険域に移行,危険・警告・注意,その他,要確認",
+                      "evidence":  "<作業場所>\\Compile\\out-compile\\JspAudit_main_20261230_034445\\JspAudit_main_20261230_034445.xlsx"
+                  },
+                  {
+                      "id":  "G-01-zip",
+                      "title":  "実測だけの概要に推定の案内を混ぜない",
+                      "result":  "合格",
+                      "expected":  "True/False",
+                      "actual":  "True/False",
                       "evidence":  ""
                   }
               ]

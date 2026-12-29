@@ -1,5 +1,5 @@
 ﻿# tests\results の JSON をまとめて RESULTS.md を作る。作業場所などの個人環境のパスは、意味の分かる名前に置き換える。
-param([string]$ResultDir, [string]$JdkHome, [string]$OldHome, [string]$NewHome, [hashtable]$Replace = @{})
+param([string]$ResultDir, [string]$JdkHome, [hashtable]$Replace = @{})
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 if (-not $ResultDir) { $ResultDir = Join-Path $PSScriptRoot 'results' }
@@ -9,15 +9,18 @@ $utf8 = New-Object Text.UTF8Encoding($false)
 # 長いパスから順に置き換える
 $map = @{}
 foreach ($k in $Replace.Keys) { $map[$k] = $Replace[$k] }
-if ($OldHome) { $map[$OldHome.TrimEnd('\')] = '<EAP 8.1.0>' }
-if ($NewHome) { $map[$NewHome.TrimEnd('\')] = '<EAP 8.1.9>' }
-if ($JdkHome) { $map[$JdkHome.TrimEnd('\')] = '<JDK 21>' }
+if ($JdkHome) { $map[$JdkHome.TrimEnd('\')] = '<JDK>' }
 $map[$root] = '<ツール>'
 $map[[IO.Path]::GetTempPath().TrimEnd('\')] = '%TEMP%'
 $map[$env:USERPROFILE] = '%USERPROFILE%'
 $order = @($map.Keys | Sort-Object Length -Descending)
 function Hide([string]$Text) {
-    foreach ($k in $order) { foreach ($v in $k, $k.Replace('\', '\\'), $k.Replace('\', '/')) { $Text = [regex]::Replace($Text, [regex]::Escape($v), $map[$k].Replace('$', '$$'), 'IgnoreCase') } }
+    # CLI が出力した JSON を証跡に含む場合、パスの区切りは二重にエスケープされている。
+    foreach ($k in $order) {
+        foreach ($v in $k.Replace('\', '\\\\'), $k.Replace('\', '\\'), $k.Replace('\', '/'), $k) {
+            $Text = [regex]::Replace($Text, [regex]::Escape($v), $map[$k].Replace('$', '$$'), 'IgnoreCase')
+        }
+    }
     return $Text
 }
 # 制御文字（NUL など）は、見える形に直す
@@ -30,15 +33,14 @@ foreach ($f in Get-ChildItem -LiteralPath $ResultDir -Filter *.json | Sort-Objec
     [void]$groups.Add((ConvertFrom-Json $text))
 }
 $titles = [ordered]@{
-    'Unit' = '単体: class の読取り、判定境界、診断の分類、比較（D・E）、同梱 JAR の復元'; 'Public' = '公開版だけでの実コンパイル（A・C・D・E・G）'
+    'Unit' = '単体試験（class、しきい値、診断、比較、測定方式）'; 'Compile' = '試験用 ZIP でのコンパイルと帳票の照合'
     'Passive-NoJdk' = 'JDK なし・コンパイルを許可しない場合（A）'; 'Passive-Input' = '壊れた WAR、JSP なし、危険なパス、servlet-container の選択（C・F）'; 'Passive-Output' = '出力先・指定の誤り・同時実行・しきい値（F）'
     'Existing-Provenance' = '既存 class・ログの取込と出所の確認'; 'Existing-Damaged' = '欠け・破損・重複、WAR 内の事前コンパイル済み class（F）'; 'Existing-Mapping' = 'SMAP がない class の対応付け'
     'Trap-Stuck' = '応答しない JSP・JVM を落とす JSP（F）'; 'Trap-Cancel' = '中止と再実行（F）'
-    'Product-Both' = '製品 8.1.0 と 8.1.9（B・E・G）'; 'Product-Single' = '片方の製品だけ（B・E）'; 'Product-Wrong' = '指定誤り・逆指定・同じホーム・別版の混入・古い生成物（B）'
     'Live-810' = '稼働中の EAP 8.1.0 が生成した class との照合（B）'; 'Live-819' = '稼働中の EAP 8.1.9 が生成した class との照合（B）'
     'LiveCustom-810' = '同、JSP 設定を変えた EAP 8.1.0（B）'; 'LiveCustom-819' = '同、JSP 設定を変えた EAP 8.1.9（B）'
     'Bat' = '起動用 BAT: 特殊文字を含むパス、終了コード、実行ポリシーの案内（G）'
-    'Modes-Estimate' = '推測モードと、base64 モードとの差（H）'; 'Modes-Zip' = 'EAP の zip を使うモード（I）'
+    'Modes-Estimate' = '憶測モードと ZIP による実測の比較'; 'Modes-Zip' = 'ZIP の検査と実測'
     'Zip' = '配布 ZIP だけでの動作（A・G）'; 'Gui' = 'BAT のダブルクリックと画面（F・G）'; 'Excel' = 'Excel 実機での表示・印刷・修復の確認（G）'
 }
 $sum = { param($n) $t = 0; foreach ($g in $groups) { $t += $g.$n }; $t }
@@ -52,17 +54,16 @@ $w = { param($s) [void]$o.Append($s).Append("`r`n") }
 & $w ''
 & $w '| 項目 | 内容 |'
 & $w '|---|---|'
-$os = Get-CimInstance Win32_OperatingSystem
-& $w "| OS | $($os.Caption) $($os.Version)（$($os.OSArchitecture)） |"
+$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+$osName = if ($os) { "$($os.Caption) $($os.Version)（$($os.OSArchitecture)）" } else { [Environment]::OSVersion.VersionString }
+& $w "| OS | $osName |"
 & $w "| PowerShell | $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion)、CLR $($PSVersionTable.CLRVersion) |"
 if ($JdkHome) { $rel = [IO.File]::ReadAllText((Join-Path $JdkHome 'release')); $q = { param($n) [regex]::Match($rel, "(?m)^$n=`"([^`"]*)`"").Groups[1].Value }; & $w "| JDK | $(& $q 'IMPLEMENTOR') $(& $q 'JAVA_RUNTIME_VERSION') |" }
 $excel = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue
 if ($excel) { & $w "| Excel | $($excel.VersionToReport)（$($excel.Platform)） |" }
-# 製品なしで一部の組だけをやり直したときは、前に製品で行った組の結果が残る。その回の結果ではないことを示す
-$none = if (@($groups | Where-Object { $_.group -match '^(Product|Live)' -and $_.passed }).Count) { '今回はなし（Product と Live の組は、下の表の実行日時に、製品がある環境で行った結果）' } else { 'なし（製品を使う試験は未実施）' }
-foreach ($h in @(@('EAP 8.1.0', $OldHome), @('EAP 8.1.9', $NewHome))) { if ($h[1]) { & $w "| $($h[0]) | $(([IO.File]::ReadAllText((Join-Path $h[1] 'version.txt'))).Trim()) |" } else { & $w "| $($h[0]) | $none |" } }
 & $w ''
-& $w '製品は、Red Hat の公開 Maven リポジトリから検証用に組み立てたものを使いました。配布物には含みません。'
+& $w '通常の試験では試験用の ZIP を使います。製品 ZIP による検証の実施状況は Modes-Zip を参照してください。'
+& $w '各組の最終実行結果をまとめています。実行日時が異なる組や、今回再実施していない過去の実機試験を含む場合があります。'
 & $w ''
 & $w '## 組ごとの結果'
 & $w ''

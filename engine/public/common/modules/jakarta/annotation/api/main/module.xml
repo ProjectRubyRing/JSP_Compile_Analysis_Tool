@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Build.ps1 が build\dependencies.json から生成。依存関係は EAP 8.1 の同名モジュールに合わせている。 -->
-<module xmlns="urn:jboss:module:1.9" name="jakarta.annotation.api">
-    <resources>
-        <resource-root path="jakarta.annotation-api-2.1.1.jar"/>
-    </resources>
-</module>

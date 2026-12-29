@@ -1,7 +1,7 @@
 {
     "group":  "Existing-Provenance",
-    "finishedAt":  "2026-12-29 03:51:41",
-    "seconds":  116.9,
+    "finishedAt":  "2026-12-30 03:45:59",
+    "seconds":  39.4,
     "passed":  13,
     "failed":  0,
     "skipped":  0,
@@ -12,7 +12,7 @@
                       "result":  "合格",
                       "expected":  "old/new",
                       "actual":  "old/new",
-                      "evidence":  "<作業場所>\\Existing-Provenance\\out-existing\\JspAudit_main_20261229_035138\\data\\result.json"
+                      "evidence":  "<作業場所>\\Existing-Provenance\\out-existing\\JspAudit_main_20261230_034556_4\\data\\result.json"
                   },
                   {
                       "id":  "X-diff",
@@ -20,7 +20,7 @@
                       "result":  "合格",
                       "expected":  "比較可（既存生成物を含む）/22032/3",
                       "actual":  "比較可（既存生成物を含む）/22032/3",
-                      "evidence":  "旧版は通常、新版は危険（残り 2,084、旧版との差 +22,032）"
+                      "evidence":  "旧版は「通常」、新版は「危険」です（残り 2,084 バイト、旧版との差 +22,032 バイト）。"
                   },
                   {
                       "id":  "X-log",

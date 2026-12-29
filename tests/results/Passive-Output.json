@@ -1,7 +1,7 @@
 {
     "group":  "Passive-Output",
-    "finishedAt":  "2026-12-29 03:51:22",
-    "seconds":  97.7,
+    "finishedAt":  "2026-12-30 03:45:54",
+    "seconds":  69.1,
     "passed":  6,
     "failed":  0,
     "skipped":  0,
@@ -52,7 +52,7 @@
                       "result":  "合格",
                       "expected":  "注意/警告",
                       "actual":  "注意/警告",
-                      "evidence":  "<作業場所>\\Passive-Output\\out-passive\\JspAudit_main_20261229_035104\\data\\result.json"
+                      "evidence":  "<作業場所>\\Passive-Output\\out-passive\\JspAudit_main_20261230_034516\\data\\result.json"
                   }
               ]
 }

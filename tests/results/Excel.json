@@ -1,42 +1,42 @@
 {
     "group":  "Excel",
-    "finishedAt":  "2026-12-29 03:52:37",
-    "seconds":  155.8,
-    "passed":  10,
+    "finishedAt":  "2026-12-30 03:51:15",
+    "seconds":  164.2,
+    "passed":  5,
     "failed":  0,
-    "skipped":  0,
+    "skipped":  5,
     "cases":  [
                   {
-                      "id":  "G-mono-サンプル sample_products.xlsx",
-                      "title":  "配色が白・黒・グレーだけで、マクロも外部リンクもない: サンプル sample_products.xlsx",
+                      "id":  "G-mono-Estimate",
+                      "title":  "配色が白・黒・グレーだけで、マクロも外部リンクもない: Estimate",
                       "result":  "合格",
                       "expected":  "/0",
                       "actual":  "/0",
                       "evidence":  ""
                   },
                   {
-                      "id":  "G-excel-サンプル sample_products.xlsx",
-                      "title":  "Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: サンプル sample_products.xlsx",
-                      "result":  "合格",
-                      "expected":  "OK",
-                      "actual":  "OK",
-                      "evidence":  "Excel 16.0 で開いた: sample_products.xlsx（9 シート）"
+                      "id":  "G-excel-Estimate",
+                      "title":  "Excel で開く: Estimate",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
                   },
                   {
-                      "id":  "G-mono-サンプル sample_public-only.xlsx",
-                      "title":  "配色が白・黒・グレーだけで、マクロも外部リンクもない: サンプル sample_public-only.xlsx",
+                      "id":  "G-mono-Zip",
+                      "title":  "配色が白・黒・グレーだけで、マクロも外部リンクもない: Zip",
                       "result":  "合格",
                       "expected":  "/0",
                       "actual":  "/0",
                       "evidence":  ""
                   },
                   {
-                      "id":  "G-excel-サンプル sample_public-only.xlsx",
-                      "title":  "Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: サンプル sample_public-only.xlsx",
-                      "result":  "合格",
-                      "expected":  "OK",
-                      "actual":  "OK",
-                      "evidence":  "Excel 16.0 で開いた: sample_public-only.xlsx（9 シート）"
+                      "id":  "G-excel-Zip",
+                      "title":  "Excel で開く: Zip",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
                   },
                   {
                       "id":  "G-mono-コンパイルなし（棚卸しのみ）",
@@ -48,11 +48,11 @@
                   },
                   {
                       "id":  "G-excel-コンパイルなし（棚卸しのみ）",
-                      "title":  "Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: コンパイルなし（棚卸しのみ）",
-                      "result":  "合格",
-                      "expected":  "OK",
-                      "actual":  "OK",
-                      "evidence":  "Excel 16.0 で開いた: JspAudit_main_20261229_035108.xlsx（9 シート）"
+                      "title":  "Excel で開く: コンパイルなし（棚卸しのみ）",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
                   },
                   {
                       "id":  "G-mono-壊れた WAR",
@@ -64,11 +64,11 @@
                   },
                   {
                       "id":  "G-excel-壊れた WAR",
-                      "title":  "Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: 壊れた WAR",
-                      "result":  "合格",
-                      "expected":  "OK",
-                      "actual":  "OK",
-                      "evidence":  "Excel 16.0 で開いた: JspAudit_broken_20261229_035113.xlsx（9 シート）"
+                      "title":  "Excel で開く: 壊れた WAR",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
                   },
                   {
                       "id":  "G-mono-JSP がない WAR",
@@ -80,11 +80,11 @@
                   },
                   {
                       "id":  "G-excel-JSP がない WAR",
-                      "title":  "Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: JSP がない WAR",
-                      "result":  "合格",
-                      "expected":  "OK",
-                      "actual":  "OK",
-                      "evidence":  "Excel 16.0 で開いた: JspAudit_empty_20261229_035122.xlsx（9 シート）"
+                      "title":  "Excel で開く: JSP がない WAR",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
                   }
               ]
 }

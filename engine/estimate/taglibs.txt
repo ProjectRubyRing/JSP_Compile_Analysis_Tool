@@ -1,4 +1,4 @@
-# 推測モードで使う JSTL 3.0 のタグと関数の一覧。WAR に JSTL の JAR が入っているときは、そちらが優先される。
+# 憶測モードで使う JSTL 3.0 のタグと関数の一覧。WAR に JSTL の JAR が入っているときは、そちらが優先される。
 # lib  TLD の名前 = uri = 版（同じ内容の uri は続けて並べる）
 # tag  名前 クラス 実装 本体 属性:型…    クラスの「~」は org.apache.taglibs.standard.tag.
 #      実装は I=IterationTag B=BodyTag F=TryCatchFinally S=SimpleTag、属性の * は式を書ける、+ は必須、~型 は遅延評価の値

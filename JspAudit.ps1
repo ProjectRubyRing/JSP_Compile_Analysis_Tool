@@ -5,17 +5,11 @@
     引数なしで起動すると画面が開く。-Cli を付けると、同じ処理をコマンドラインで実行する。
     複数のパスを渡す引数は「;」で区切る。
 .EXAMPLE
-    .\JspAudit.ps1 -Cli -War C:\work\app.war -TrustWar
-    EAP がない環境で、同梱の公開版コンパイラによる参考測定を行う。
-.EXAMPLE
-    .\JspAudit.ps1 -Cli -War app.war -TrustWar -OldHome D:\eap-8.1.0 -NewHome D:\eap-8.1.9
-    両方の製品で同じ WAR をコンパイルして比較する。
-.EXAMPLE
     .\JspAudit.ps1 -Cli -War app.war -TrustWar -OldZip D:\jboss-eap-8.1.0.zip -NewZip D:\jboss-eap-8.1.9-maven-repository.zip -NewManagerZip D:\jboss-eap-8.1.9-installation-manager.zip -Java D:\jdk-21
     zip モード: インストールせずに、EAP の zip の中のモジュールで測定する。
 .EXAMPLE
     .\JspAudit.ps1 -Cli -War app.war -TrustWar -Mode Estimate -Java D:\jdk-21
-    推測モード: EAP の JAR も同梱の Base64 も使わず、JDK だけで大きさを推定する（実測値ではない）。
+    憶測モードでは、JDK の javac でメソッド長を推定する。
 .NOTES
     終了コード: 0 完了（対象をすべて測定できた） / 1 完了（上限超過・失敗・部分測定・未測定がある） / 2 続行不能 / 3 中止 / 4 指定や環境の誤り / 5 この PC の制約で実行できない
 #>
@@ -26,12 +20,10 @@ param(
     [string]$OutDir,
     [string]$WorkDir,
     [string]$Java,
-    # Base64 は Auto と同じ動き。Zip は EAP の zip、Estimate は JDK だけを使う
-    [ValidateSet('Auto', 'Base64', 'Zip', 'Estimate', 'Product', 'Public', 'All', 'Passive')][string]$Mode = 'Auto',
+    # 省略時は ZIP の指定があれば実測、なければ推定
+    [ValidateSet('Zip', 'Estimate')][string]$Mode,
     [string]$OldVersion = '8.1.0',
     [string]$NewVersion = '8.1.9',
-    [string]$OldHome,
-    [string]$NewHome,
     # EAP の zip。旧版は本体の zip、新版は maven-repository の zip と installation-manager の zip
     [string]$OldZip,
     [string]$NewZip,
@@ -57,7 +49,6 @@ param(
     [string]$AnyClassMap,
     [string]$AnyLog,
     [switch]$AllowVersionMismatch,
-    [switch]$IncludePublic,
     [switch]$TrustWar,
     [decimal]$Notice = 80,
     [decimal]$Warning = 90,
@@ -101,7 +92,7 @@ foreach ($k in $PSBoundParameters.Keys) {
     $values[$k] = if ($v -is [switch]) { [bool]$v } else { $v }
 }
 # 相対パスは、起動したときの場所を基準に解決する
-foreach ($k in 'War', 'OutDir', 'WorkDir', 'Java', 'OldHome', 'NewHome', 'OldZip', 'NewZip', 'NewManagerZip', 'OldConfig', 'NewConfig', 'OldClasses', 'OldClassMap', 'OldLog', 'OldProvenance',
+foreach ($k in 'War', 'OutDir', 'WorkDir', 'Java', 'OldZip', 'NewZip', 'NewManagerZip', 'OldConfig', 'NewConfig', 'OldClasses', 'OldClassMap', 'OldLog', 'OldProvenance',
     'NewClasses', 'NewClassMap', 'NewLog', 'NewProvenance', 'AnyClasses', 'AnyClassMap', 'AnyLog') {
     if ($values.ContainsKey($k) -and $values[$k]) { $values[$k] = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($values[$k].Trim('"')) }
 }
@@ -115,7 +106,7 @@ if (-not $Cli) {
 
 $request = New-JspAuditRequest $values
 Write-Host "JspAudit $(Get-JspAuditVersion)"
-$plan = New-JspAuditPlan $request
+$plan = New-JspAuditPlan $request -SkipProbe:(-not $TrustWar -and -not $CheckOnly)
 Write-Host ''
 Write-Host '環境チェック'
 foreach ($c in $plan.Checks) {
@@ -127,7 +118,10 @@ Write-Host "採用する測定方式: $($plan.Options.ModeLabel)"
 if ($plan.Reference -and ($plan.Options.Compile -or $CheckOnly)) { Write-Host "  $($plan.Reference)" }
 foreach ($r in $plan.Reasons) { Write-Host "  根拠: $r" }
 if (-not $plan.CanRun) { Write-Host ''; Write-Host '「不可」の項目を直してから、もう一度実行してください。'; exit 4 }
-if ($CheckOnly) { exit 0 }
+if ($CheckOnly) {
+    if ($plan.Checks.結果 -contains '不可') { exit 4 }
+    exit 0
+}
 
 $run = New-Object JspAudit.AuditRun($plan.Options)
 Write-Host ''

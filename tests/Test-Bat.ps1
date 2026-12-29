@@ -6,8 +6,7 @@ if (-not $ResultDir) { $ResultDir = Join-Path $PSScriptRoot 'results' }
 if (-not $ToolRoot) { $ToolRoot = Split-Path -Parent $PSScriptRoot }
 Import-Module (Join-Path $PSScriptRoot 'lib\TestLib.psm1') -Force -DisableNameChecking
 Start-TestGroup 'Bat' $ResultDir
-$dir = Join-Path $WorkRoot '試験 用 (A&B) 100%'
-if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+$dir = Join-Path $WorkRoot ('試験 用 (A&B) 100% ' + [guid]::NewGuid().ToString('N').Substring(0, 6))
 [void][IO.Directory]::CreateDirectory($dir)
 foreach ($n in 'Start-JspAudit.bat', 'JspAudit.ps1', 'modules', 'src', 'docs', 'engine') { Copy-Item -LiteralPath (Join-Path $ToolRoot $n) -Destination $dir -Recurse }
 $bat = Join-Path $dir 'Start-JspAudit.bat'
@@ -17,6 +16,7 @@ function Start-Bat([string]$File, [string]$Arguments, [string]$Policy, [string]$
     # エクスプローラーと同じく cmd.exe に渡す。実行ポリシーは環境変数で、このプロセスだけに与える
     $i = New-Object Diagnostics.ProcessStartInfo("$env:SystemRoot\System32\cmd.exe", "/d /s /c `"`"$File`" $Arguments`"")
     $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardInput = $true; $i.RedirectStandardOutput = $true; $i.RedirectStandardError = $true
+    $i.StandardOutputEncoding = $i.StandardErrorEncoding = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
     $i.WorkingDirectory = "$env:SystemRoot\System32"
     $i.EnvironmentVariables.Remove('PSExecutionPolicyPreference')
     # PowerShell 7 から起動したときに残る値。5.1 の標準モジュールを読めなくなる
@@ -33,21 +33,12 @@ function Start-Bat([string]$File, [string]$Arguments, [string]$Policy, [string]$
 # --- 引数付き: 日本語・空白・括弧・& を含むパスでも、引数と終了コードがそのまま伝わる ---
 $war = Join-Path $dir '入力 (WAR&JSP)\container.war'
 $out = Join-Path $dir '出力 (結果&記録)'
-$r = Start-Bat $bat "-Cli -PassThruJson -War `"$war`" -OutDir `"$out`" -Java `"$JdkHome`" -TrustWar" 'RemoteSigned' ''
+$r = Start-Bat $bat "-Cli -WorkDir `"$WorkRoot`" -PassThruJson -War `"$war`" -OutDir `"$out`" -Java `"$JdkHome`" -TrustWar" 'RemoteSigned' ''
 $m = [regex]::Match($r.Text, 'JSPAUDIT-RESULT (\{.*\})')
 $info = if ($m.Success) { ConvertFrom-Json $m.Groups[1].Value } else { $null }
-Add-Case 'G-bat-path' '日本語・空白・括弧・&・% を含む場所の BAT から、実コンパイルして Excel を出力する' '0/True' "$($r.Exit)/$($null -ne $info -and (Test-Path -LiteralPath $info.excel))" $(if ($info) { $info.excel } else { $r.Text })
+Add-Case 'G-bat-path' '日本語・空白・括弧・&・% を含む場所の BAT から、推定して Excel を出力する' '0/True' "$($r.Exit)/$($null -ne $info -and (Test-Path -LiteralPath $info.excel))" $(if ($info) { $info.excel } else { $r.Text })
 $r = Start-Bat $bat "-Cli -War `"$(Join-Path $dir 'なし.war')`" -OutDir `"$out`"" 'RemoteSigned' ''
 Add-Case 'G-bat-exit' 'BAT が PowerShell 側の終了コード（4: 指定の誤り）を返す' 4 $r.Exit
-
-# --- 同梱の JAR（Base64）が壊れている場合 ---
-$b64 = Join-Path $dir 'engine\helper\jspaudit-boot.jar.b64'; $good = [IO.File]::ReadAllText($b64)
-[IO.File]::WriteAllText($b64, $good.Substring(0, 2000))
-$r = Start-Bat $bat "-Cli -PassThruJson -War `"$war`" -OutDir `"$out`" -WorkDir `"$(Join-Path $WorkRoot 'work-broken')`" -Java `"$JdkHome`" -TrustWar" 'RemoteSigned' ''
-[IO.File]::WriteAllText($b64, $good)
-$m = [regex]::Match($r.Text, 'JSPAUDIT-RESULT (\{.*\})')
-$info = if ($m.Success) { ConvertFrom-Json $m.Groups[1].Value } else { $null }
-Add-Case 'G-jar-broken' '同梱の JAR のテキストが途中で切れているとき、使わずに理由と対処を示し、棚卸しだけの報告書を出して 1 を返す' '1/True/True' "$($r.Exit)/$($r.Text -like '*同梱の JAR: 復元できない: *jspaudit-boot.jar.b64*ZIP をすべて展開し直す*')/$($null -ne $info -and (Test-Path -LiteralPath $info.excel))" (([regex]::Match($r.Text, '復元できない: .*')).Value.Trim())
 
 # --- 実行ポリシー ---
 $r = Start-Bat $bat '' 'Restricted' 'N'

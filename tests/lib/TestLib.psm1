@@ -45,6 +45,7 @@ namespace JspAuditTest
     /// <summary>CLI の起動 1 回。PC 全体で同時に動く数を、名前付きセマフォで抑える（別の組の試験とも共有する）。</summary>
     public sealed class CliRun
     {
+        public volatile int ProcessId;
         public int Exit;
         public string Text;
         public readonly Task Done;
@@ -60,8 +61,11 @@ namespace JspAuditTest
                     {
                         ProcessStartInfo i = new ProcessStartInfo(exe, arguments);
                         i.UseShellExecute = false; i.CreateNoWindow = true; i.RedirectStandardOutput = true; i.RedirectStandardError = true;
+                        // コンソールを持たない Windows PowerShell 5.1 子プロセスは OEM コードページで出力する。
+                        i.StandardOutputEncoding = i.StandardErrorEncoding = System.Text.Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
                         using (Process p = Process.Start(i))
                         {
+                            ProcessId = p.Id;
                             Task<string> err = p.StandardError.ReadToEndAsync();
                             string text = p.StandardOutput.ReadToEnd();
                             p.WaitForExit();
@@ -110,19 +114,13 @@ function Get-Unit($Data, [string]$Lane, [string]$Key) {
 
 function Get-Lane($Data, [string]$Lane) { foreach ($l in $Data.lanes) { if ($l.id -eq $Lane) { return $l } } }
 
-function Get-ForeignJar($Data, [string]$ToolRoot, [string]$WorkDir) {
-    <# 公開版が読み込んだ JAR のうち、同梱の Base64 から作業フォルダーへ復元したもの（場所と SHA-256 が一覧と一致）ではないものを返す #>
-    $list = @{}
-    foreach ($l in [IO.File]::ReadAllLines((Join-Path $ToolRoot 'engine\jars.sha256'))) { $h, $p = $l -split '  ', 2; $list[$p.Replace('/', '\')] = $h }
-    $base = (Join-Path $WorkDir 'engine') + '\'
-    foreach ($l in 'refOld', 'refNew') {
-        foreach ($c in (Get-Lane $Data $l).engine.classes) {
-            if (-not $c.ContainsKey('jar')) { continue }
-            # engine\<中身から決まる名前>\ より下が、一覧の相対パスになる
-            $rel = if ($c.jar.StartsWith($base, 'OrdinalIgnoreCase')) { ($c.jar.Substring($base.Length) -split '\\', 2)[1] } else { '' }
-            if ($list[$rel] -ne $c.sha256) { $c.jar }
-        }
-    }
+function Get-FixtureDirectory {
+    Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'build\cache\fixtures'
+}
+
+function Get-FixtureZips {
+    $dir = Get-FixtureDirectory
+    @{ OldZip = (Join-Path $dir 'jboss-eap-8.1.0.zip'); NewZip = (Join-Path $dir 'jboss-eap-8.1.9-maven-repository.zip') }
 }
 
 function Read-Xlsx([string]$Path) {

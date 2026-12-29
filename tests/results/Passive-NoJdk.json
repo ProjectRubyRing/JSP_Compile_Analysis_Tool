@@ -1,7 +1,7 @@
 {
     "group":  "Passive-NoJdk",
-    "finishedAt":  "2026-12-29 03:50:46",
-    "seconds":  62.3,
+    "finishedAt":  "2026-12-30 03:44:37",
+    "seconds":  9.3,
     "passed":  7,
     "failed":  0,
     "skipped":  0,
@@ -12,7 +12,7 @@
                       "result":  "合格",
                       "expected":  "1/True",
                       "actual":  "1/True",
-                      "evidence":  "<作業場所>\\Passive-NoJdk\\out-passive\\JspAudit_main_20261229_035044\\JspAudit_main_20261229_035044.xlsx"
+                      "evidence":  "<作業場所>\\Passive-NoJdk\\out-passive\\JspAudit_main_20261230_034435\\JspAudit_main_20261230_034435.xlsx"
                   },
                   {
                       "id":  "A-nojdk-row",
@@ -60,7 +60,7 @@
                       "result":  "合格",
                       "expected":  "0/False",
                       "actual":  "0/False",
-                      "evidence":  "<作業場所>\\Passive-NoJdk\\out-passive\\JspAudit_main_20261229_035030\\data\\result.json"
+                      "evidence":  "<作業場所>\\Passive-NoJdk\\out-passive\\JspAudit_main_20261230_034436\\data\\result.json"
                   }
               ]
 }

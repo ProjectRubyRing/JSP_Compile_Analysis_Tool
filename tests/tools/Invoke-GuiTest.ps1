@@ -10,7 +10,7 @@ param(
     [Parameter(Mandatory = $true)][string]$War,
     [Parameter(Mandatory = $true)][string]$OutDir,
     [Parameter(Mandatory = $true)][string]$ShotDir,
-    [string]$Java, [string]$OldHome, [string]$NewHome,
+    [string]$Java, [string]$OldZip, [string]$NewZip,
     # 測定方式の表示名。省略すると、起動したときのまま（自動）
     [string]$Mode,
     [ValidateSet('Yes', 'No', 'Checkbox')][string]$Trust = 'Yes',
@@ -126,11 +126,8 @@ if ($Mode) {
 }
 if ($Java) { Select-Tab $w '詳細設定'; Set-Text $w 'JDK' $Java; Save-Shot $w '詳細設定' }
 Select-Tab $w '製品・既存生成物'
-if ($OldHome -or $NewHome) {
-    $edits = $w.FindAll($T::Descendants, (New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'EAP_HOME')), (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))))
-    if ($OldHome) { $edits[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($OldHome) }
-    if ($NewHome) { $edits[1].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($NewHome) }
-}
+if ($OldZip) { Set-Text $w 'EAP 本体の zip' $OldZip }
+if ($NewZip) { Set-Text $w 'maven-repository の zip' $NewZip }
 Save-Shot $w '製品の指定'
 if ($Trust -eq 'Checkbox') { (Find-Element $w 'この WAR は信頼できる' 'CheckBox').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
 Invoke-Button $w '環境チェック'

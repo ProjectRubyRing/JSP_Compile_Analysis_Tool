@@ -47,14 +47,8 @@ $script:Xaml = @'
         <TextBlock Grid.Row="2" Style="{StaticResource L}" Text="測定方式"/>
         <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal">
           <ComboBox x:Name="Mode" Width="330" Margin="0,2" AutomationProperties.Name="測定方式">
-            <ComboBoxItem Tag="Auto" Content="自動（推奨）" IsSelected="True" ToolTip="EAP の zip があれば zip モード、EAP_HOME があれば製品、どちらもなければ base64 モードで測定する"/>
-            <ComboBoxItem Tag="Base64" Content="base64 モード（同梱の公開版 JAR を復元）" ToolTip="同梱の Base64 から公開版の JAR を復元して測定する。EAP_HOME を指定した版は製品で測定する"/>
-            <ComboBoxItem Tag="Zip" Content="zip モード（EAP の zip を使う）" ToolTip="「製品・既存生成物」タブで指定した EAP の zip から、モジュールを取り出して測定する"/>
-            <ComboBoxItem Tag="Estimate" Content="推測モード（JDK だけ。推定値）" ToolTip="EAP の JAR も同梱の Base64 も使わず、「詳細設定」タブの JDK だけで大きさを推定する。実測ではない"/>
-            <ComboBoxItem Tag="Product" Content="製品（指定した EAP_HOME だけ）"/>
-            <ComboBoxItem Tag="Public" Content="公開版（EAP なしの参考測定）"/>
-            <ComboBoxItem Tag="All" Content="製品と公開版"/>
-            <ComboBoxItem Tag="Passive" Content="棚卸しのみ（コンパイルしない）"/>
+            <ComboBoxItem Tag="Zip" Content="zip モード（EAP の ZIP で実測）" ToolTip="「製品・既存生成物」タブで指定した ZIP 内のコンパイラを使います。"/>
+            <ComboBoxItem Tag="Estimate" Content="憶測モード（JDK で推定）" IsSelected="True" ToolTip="JDK の javac でメソッド長を推定します。"/>
           </ComboBox>
           <TextBlock x:Name="ModeNote" Style="{StaticResource Note}" Text="" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="540"/>
         </StackPanel>
@@ -169,8 +163,7 @@ function Show-JspAuditWindow {
 
     # --- 製品・既存生成物 ---
     foreach ($s in @(@('Old', $request.OldVersion, '旧版'), @('New', $request.NewVersion, '新版'))) {
-        $p = & $newGroup $ui.ProductPanel "製品 $($s[1])（$($s[2])）" $true '持っている方だけの指定でよい。指定しなければ「製品未指定」になる。EAP_HOME と zip は読み取るだけで変更しない。'
-        & $newRow $p 'EAP_HOME' "$($s[0])Home" 'folder' '' 'jboss-modules.jar と modules があるフォルダー'
+        $p = & $newGroup $ui.ProductPanel "製品 $($s[1])（$($s[2])）" $true 'zip モードでは、少なくとも一方の版の ZIP を指定してください。設定ファイルと追加依存 JAR はどちらのモードでも使えます。'
         if ($s[0] -eq 'Old') { & $newRow $p 'EAP 本体の zip' 'OldZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使う。jboss-eap-$($s[1]).zip" }
         else {
             & $newRow $p 'maven-repository の zip' 'NewZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使う。jboss-eap-$($s[1])-maven-repository.zip"
@@ -202,7 +195,6 @@ function Show-JspAuditWindow {
     & $newRow $p '作業フォルダー' 'WorkDir' 'folder'
     & $newCheck $p '失敗・注意以上の JSP の生成 Java を結果フォルダーに残す' 'SaveJava'
     & $newCheck $p '作業データ（展開した WAR、生成 Java、class）を消さずに残す' 'KeepWork'
-    & $newCheck $p '製品を測定するときも、公開版の参考測定を併走させる' 'IncludePublic'
     & $newCheck $p '検出した版が欄と違っても、その欄の製品として測定する（版の不一致を許可）' 'AllowVersionMismatch'
 
     $ui.War.Text = $request.War
@@ -245,7 +237,7 @@ function Show-JspAuditWindow {
         [Windows.Threading.Dispatcher]::PushFrame($f)
     }
     $runCheck = {
-        $ui.Hint.Text = if ("$($fields.OldZip.Text)$($fields.NewZip.Text)$($fields.NewManagerZip.Text)".Trim()) { '環境を確認しています（zip を初めて使うときは、取り出しに時間がかかります）...' } else { '環境を確認しています...' }
+        $ui.Hint.Text = if ($ui.Mode.SelectedItem.Tag -eq 'Zip') { '環境を確認しています。初回は ZIP の展開に時間がかかります。' } else { '環境を確認しています...' }
         & $setBusy $true
         $window.Cursor = [Windows.Input.Cursors]::Wait
         & $doEvents
@@ -272,16 +264,15 @@ function Show-JspAuditWindow {
         }
     }
     $modeNotes = @{
-        Auto = '指定に合わせて選ぶ（EAP の zip → EAP_HOME → 同梱の公開版 = base64 モード）'
-        Base64 = '同梱の Base64 から公開版の JAR を復元して測定する。EAP_HOME を指定した版は製品で測定する'
-        Zip = '「製品・既存生成物」タブで EAP の zip を指定する。同梱の Base64 は使わない'
-        Estimate = '「詳細設定」タブの JDK 21 だけで大きさを推定する。値は実測ではない'
-        Product = '指定した EAP_HOME だけで測定する'; Public = '同梱の公開版だけで測定する'; All = '指定した EAP_HOME と、同梱の公開版の両方で測定する'; Passive = 'WAR の中身と、既存の class だけを調べる'
+        Zip = '「製品・既存生成物」タブで EAP の ZIP を指定してください。'
+        Estimate = 'JDK でメソッド長を推定します。上限に近い JSP は zip モードで実測してください。'
     }
     $showNote = { $ui.ModeNote.Text = $modeNotes[[string]$ui.Mode.SelectedItem.Tag] }
     & $showNote
     $stale = { $state.Plan = $null; $ui.Start.IsEnabled = [bool]$ui.War.Text.Trim(); $ui.Hint.Text = '' }
-    foreach ($b in @($ui.War, $ui.OutDir) + @($fields.Values | Where-Object { $_ -is [Windows.Controls.TextBox] })) { $b.Add_TextChanged({ & $stale }.GetNewClosure()) }
+    # 別の WAR に前の信頼確認を引き継がない。
+    $ui.War.Add_TextChanged({ $ui.Trust.IsChecked = $false; & $stale }.GetNewClosure())
+    foreach ($b in @($ui.OutDir) + @($fields.Values | Where-Object { $_ -is [Windows.Controls.TextBox] })) { $b.Add_TextChanged({ & $stale }.GetNewClosure()) }
     foreach ($c in @($ui.Trust) + @($fields.Values | Where-Object { $_ -is [Windows.Controls.CheckBox] })) { $c.Add_Click({ & $stale }.GetNewClosure()) }
     $ui.Mode.Add_SelectionChanged({ & $stale; & $showNote }.GetNewClosure())
     $ui.Start.IsEnabled = [bool]$ui.War.Text.Trim()
@@ -334,12 +325,18 @@ function Show-JspAuditWindow {
             if ($a -eq 'Cancel') { return }
             if ($a -eq 'Yes') {
                 $ui.Trust.IsChecked = $true
-                $plan = & $runCheck
-                if ($null -eq $plan -or -not $plan.CanRun) { return }
+                # 入力変更時は計画を破棄している。信頼の確認だけなら直前に検証したエンジンと設定を使える。
+                $plan.Options.Compile = $true
+                $plan.Options.ModeLabel = $plan.TrustedLabel
+                $plan.NeedsTrust = $false
+                foreach ($row in $plan.Checks) {
+                    if ($row.項目 -eq 'WAR の信頼確認') { $row.結果 = 'OK'; $row.内容 = '利用者が信頼できる WAR と確認した'; $row.対処 = '' }
+                }
+                $ui.Checks.Items.Refresh()
+                $ui.PlanText.Text = "採用する測定方式: $($plan.Options.ModeLabel)"
             }
         }
         $state.Plan = $null
-        # 信頼しない（コンパイルしない）と答えたときは、公開版でも測定しない
         if (-not $plan.Options.Compile) { $ui.RefBand.Visibility = 'Collapsed' }
         $ui.Log.Clear()
         $ui.OpenExcel.IsEnabled = $false; $ui.OpenFolder.IsEnabled = $false

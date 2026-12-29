@@ -1,11 +1,11 @@
 /*
- * 推測モードの測定処理。Jastow・ECJ などの JAR（Base64 にしたものも）を一切使わず、JDK の javac だけで動く。
+ * 憶測モードの処理。JDK の javac で JSP のメソッド長を推定する。
  *
  *   1. JSP を読み、Jastow が書き出すものと同じ形の Java ソースを組み立てる（同じ命令の並びになることを目標にした、独自の実装）
  *   2. Servlet・JSP・EL・JSTL などの API は、宣言だけの代用品を作ってコンパイルする（下の Stubs。中身がないので実行はできない）
  *   3. JDK の javac でコンパイルし、できた class の code_length を親プロセスが読む
  *
- * 実際の EAP は ECJ でコンパイルするので、値は推測になる。JSP の書き方によって、数バイト～ 2 % ほどの差が出る。
+ * 実際の EAP では ECJ を使うため、推定値と実測値には JSP の書き方に応じて差が生じる。
  * 組み立てる Java の形は、Jastow（Apache Tomcat Jasper が元。Apache License 2.0）が書き出すものに合わせている。
  * このファイルは、測定のときに利用者の JDK でコンパイルする（JspAuditCore.cs の HelperBuilder）。job とイベントの書式は JspAuditHelper と同じ。
  *
@@ -112,7 +112,7 @@ import org.xml.sax.SAXParseException;
 import org.xml.sax.XMLReader;
 import org.xml.sax.ext.DefaultHandler2;
 
-/** 推測モードの入口。job で指定された JSP を並列に処理し、結果を 1 行 1 JSON で標準出力へ書く。 */
+/** 憶測モードの入口。job で指定された JSP を並列に処理し、結果を 1 行 1 JSON で標準出力へ書く。 */
 public final class JspAuditEstimator {
 
     static final String CAT_TOO_LONG = "メソッド長超過";
@@ -135,7 +135,7 @@ public final class JspAuditEstimator {
     WebXml web;
     Taglibs taglibs;
     ClassLoader loader;
-    String classPath;
+    List<File> classPath;
     /** 8.1.9 の書き方（カスタムタグの後始末を 2 か所に出力する）で組み立てるか。 */
     boolean doubleCleanup;
     /** タグファイル（key）→ 単独のコンパイル結果。 */
@@ -187,7 +187,6 @@ public final class JspAuditEstimator {
         war = new War(Path.of(one("resources")));
         web = new WebXml(war);
         List<URL> urls = new ArrayList<>();
-        StringBuilder cp = new StringBuilder();
         List<File> jars = new ArrayList<>();
         for (String j : list("appJar")) {
             jars.add(new File(j));
@@ -198,10 +197,9 @@ public final class JspAuditEstimator {
         path.add(new File(api, "jstl"));
         for (File f : path) {
             urls.add(f.toURI().toURL());
-            cp.append(cp.length() == 0 ? "" : File.pathSeparator).append(f.getPath());
         }
         loader = new URLClassLoader(urls.toArray(new URL[0]), ClassLoader.getPlatformClassLoader());
-        classPath = cp.toString();
+        classPath = List.copyOf(path);
         taglibs = new Taglibs(this, list("extraJar"));
         emit(map("ev", "webapp", "servletVersion", web.version(), "versionBasis", web.versionBasis, "metadataComplete", web.metadataComplete,
             "jspConfig", web.hasJspConfig, "groups", web.describe(), "tlds", taglibs.report(), "notes", web.notes, "problems", taglibs.problems));
@@ -270,7 +268,7 @@ public final class JspAuditEstimator {
             Unit t = tagUnits.computeIfAbsent(f.key, k -> Unit.tag(this, u.options, f, new File(new File(one("scratch")), "tags")));
             t.compileOnce(this);
             if (!t.ok && failed == null) {
-                failed = t.uri.equals(f.path) ? f.key : t.uri;
+                failed = f.key;
             }
             queue.addAll(t.tagFiles.values());
         }
@@ -579,14 +577,15 @@ public final class JspAuditEstimator {
                 File folder = new File(dir, packageName.replace('.', File.separatorChar));
                 Files.createDirectories(folder.toPath());
                 java = new File(folder, className + ".java");
-                Files.writeString(java.toPath(), out.text());
+                String source = out.text();
+                Files.writeString(java.toPath(), source);
                 String map = options.smap ? out.smap(className + ".java") : null;
                 if (map != null) {
                     smap = new File(folder, className + ".java.smap");
                     Files.writeString(smap.toPath(), map);
                 }
                 phase = "compile";
-                Javac.compile(this, java, out);
+                Javac.compile(this, java, out, source);
                 if (diags.isEmpty()) {
                     collect(folder, map);
                 }
@@ -603,7 +602,7 @@ public final class JspAuditEstimator {
                 fail(CAT_OTHER, "入れ子が深すぎて解析できない: " + e);
             } catch (Exception | LinkageError e) {
                 e.printStackTrace(System.err);
-                fail(CAT_OTHER, "推測モードで扱えない: " + e);
+                fail(CAT_OTHER, "憶測モードで扱えない: " + e);
             }
             millis = (System.nanoTime() - start) / 1_000_000L;
         }
@@ -1354,8 +1353,14 @@ public final class JspAuditEstimator {
             t.handler = "org.apache.jsp.tag." + (web >= 0 ? "web" + packageName(path.substring(web + 13))
                 : "meta." + packageName(uri) + "." + packageName(path.substring(path.indexOf("/META-INF/tags") + 14)));
             files.put(key, f);
-            new Page(tool, f).readTag(t);
-            Stubs.prototype(tool, t, prototypes);
+            // 再帰参照を解決するため一時登録する。失敗時は不完全な定義を次のページに渡さない。
+            try {
+                new Page(tool, f).readTag(t);
+                Stubs.prototype(tool, t, prototypes);
+            } catch (RuntimeException e) {
+                files.remove(key);
+                throw e;
+            }
             return f;
         }
 
@@ -3350,7 +3355,7 @@ public final class JspAuditEstimator {
         // ---- ページ全体 ----
 
         private void head(String kind, String parents) {
-            out.ln("/*").ln(" * 推測モードで組み立てた Java（Jastow が書き出すものと同じ形。実際のコンパイルに使われるものではない）").ln(" */");
+            out.ln("/*").ln(" * 憶測モードで組み立てた Java（Jastow が書き出すものと同じ形。実際のコンパイルに使われるものではない）").ln(" */");
             out.ln("package " + unit.packageName + ";").ln("");
             for (String i : page.imports) {
                 out.ln("import " + i + ";");
@@ -4385,13 +4390,10 @@ public final class JspAuditEstimator {
         private Javac() {
         }
 
-        static void compile(Unit u, File java, Out out) throws IOException {
+        static void compile(Unit u, File java, Out out, String source) throws IOException {
             File base = u.dir;
             StandardJavaFileManager files = FILES.get();
-            List<File> path = new ArrayList<>();
-            for (String p : u.tool.classPath.split(Pattern.quote(File.pathSeparator))) {
-                path.add(new File(p));
-            }
+            List<File> path = new ArrayList<>(u.tool.classPath);
             path.add(u.tool.taglibs.prototypes);
             files.setLocationFromPaths(javax.tools.StandardLocation.CLASS_OUTPUT, List.of(base.toPath()));
             files.setLocation(javax.tools.StandardLocation.CLASS_PATH, path);
@@ -4401,7 +4403,7 @@ public final class JspAuditEstimator {
 
             // 型の間違いを見落とさないよう、元のソースのまま調べてから、読まれない変数を取り除く
             DiagnosticCollector<JavaFileObject> found = new DiagnosticCollector<>();
-            JavacTask task = (JavacTask) COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, out.text())));
+            JavacTask task = (JavacTask) COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, source)));
             Iterable<? extends CompilationUnitTree> parsed = task.parse();
             if (report(u, java, out, found, true)) {
                 return;
@@ -4410,9 +4412,9 @@ public final class JspAuditEstimator {
             if (report(u, java, out, found, false)) {
                 return;
             }
-            String text = Unused.remove(parsed, Trees.instance(task).getSourcePositions(), out.text(), false);
+            String text = Unused.remove(parsed, Trees.instance(task).getSourcePositions(), source, false);
             boolean ok = true;
-            if (text.equals(out.text())) {
+            if (text.equals(source)) {
                 task.generate();
             } else {
                 found = new DiagnosticCollector<>();
@@ -4420,13 +4422,13 @@ public final class JspAuditEstimator {
                 if (!ok && !limit(found)) {
                     // 取り除いた後の形が通らないときは、元のソースのままにする
                     found = new DiagnosticCollector<>();
-                    ok = COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, out.text()))).call();
+                    ok = COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, source))).call();
                 }
             }
             if (limit(found)) {
                 // javac の並べ方のままだと上限を超えた。文字列の出力を短い目印に替えて通し、Reshape で元の長さに戻す
-                task = (JavacTask) COMPILER.getTask(null, files, new DiagnosticCollector<>(), args, null, List.of(new Text(java, out.text())));
-                text = Unused.remove(task.parse(), Trees.instance(task).getSourcePositions(), out.text(), true);
+                task = (JavacTask) COMPILER.getTask(null, files, new DiagnosticCollector<>(), args, null, List.of(new Text(java, source)));
+                text = Unused.remove(task.parse(), Trees.instance(task).getSourcePositions(), source, true);
                 if (COMPILER.getTask(null, files, new DiagnosticCollector<>(), args, null, List.of(new Text(java, text))).call()) {
                     return;
                 }
@@ -5592,12 +5594,8 @@ public final class JspAuditEstimator {
             b.append(t.dynamic ? " implements jakarta.servlet.jsp.tagext.DynamicAttributes { public void setDynamicAttribute(String a, String b, Object c) {}" : " {");
             b.append(alias ? " public void setJspContext(jakarta.servlet.jsp.JspContext a, java.util.Map b) {}" : "");
             t.attributes.values().forEach(a -> b.append(" public void ").append(Generator.accessor("set", a.name)).append('(').append(a.type).append(" v) {}"));
-            List<File> path = new ArrayList<>();
-            for (String p : tool.classPath.split(Pattern.quote(File.pathSeparator))) {
-                path.add(new File(p));
-            }
             try {
-                build(new HashMap<>(Map.of(t.handler, b.append(" }").toString())), into, path);
+                build(new HashMap<>(Map.of(t.handler, b.append(" }").toString())), into, tool.classPath);
             } catch (IOException e) {
                 throw new JspError(CAT_DEPENDENCY, null, "タグファイル " + t.file.path + " の属性の型を読み込めない: " + e.getMessage());
             }

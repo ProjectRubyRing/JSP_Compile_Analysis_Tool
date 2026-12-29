@@ -1,4 +1,4 @@
-﻿# 単体試験: class 読取りの境界、しきい値、比較、診断分類、版の解釈、帳票の文字列処理、同梱 JAR の復元。JDK も EAP も使わない。
+﻿# 単体試験: class 読取りの境界、しきい値、比較、診断分類、版の解釈、帳票の文字列処理、測定方式。JDK も EAP も使わない。
 param([string]$ResultDir = (Join-Path $PSScriptRoot 'results'), [string]$ToolRoot = (Split-Path -Parent $PSScriptRoot))
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -187,48 +187,49 @@ try {
     [IO.File]::WriteAllText($dmr, "{`n `"outcome`" => `"success`",`n `"result`" => { `"mapped-file`" => false, `"source-vm`" => `"17`", `"scratch-dir`" => undefined, `"trim-spaces`" => expression `"`${x:true}`" }`n}")
     $x = [JspAudit.JspSettings]::Load($dmr, $null)
     Add-Case 'U-settings-dmr' 'jboss-cli の出力（DMR 形式）を読む' 'false/17/${x:true}/False' "$($x.Values['mapped-file'])/$($x.Values['source-vm'])/$($x.Values['trim-spaces'])/$($x.Values.ContainsKey('scratch-dir'))"
+
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $zip = Join-Path $tmp 'duplicate.zip'
+    $file = [IO.Compression.ZipFile]::Open($zip, 'Create')
+    try {
+        [void]$file.CreateEntry('root/modules/module.xml')
+        [void]$file.CreateEntry('root/modules/module.xml')
+    } finally { $file.Dispose() }
+    $prepared = [JspAudit.EapZip]::Prepare([string[]]@($zip), $null, $tmp)
+    Add-Case 'U-zip-duplicate' '同じ名前のエントリを含む ZIP を、展開せずに拒否する' $true (($prepared.Errors -join ' ') -like '*同じ名前のファイル*')
+
+    $zip = Join-Path $tmp 'version.zip'
+    $file = [IO.Compression.ZipFile]::Open($zip, 'Create')
+    try {
+        $v = '1.999999999999.0'
+        [void]$file.CreateEntry("r/maven-repository/org/jboss/eap/channels/eap-8.1/$v/eap-8.1-$v-manifest.yaml")
+    } finally { $file.Dispose() }
+    $prepared = [JspAudit.EapZip]::Prepare([string[]]@($zip), $null, $tmp)
+    Add-Case 'U-zip-version' '異常に大きい版番号を含むマニフェストは ZIP の検査エラーとして扱う' $true (($prepared.Errors -join ' ') -like '*版番号*')
+
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force }
 
-# --- 同梱 JAR の復元（Base64 のテキスト → JAR） ---
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ('jspaudit-unit-' + [guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($tmp)
-try {
-    $sha = { param([string]$File) (Get-FileHash -LiteralPath $File).Hash.ToLowerInvariant() }
-    # 空の場所へ 3 つ同時に復元しても、書きかけのファイルを使わず、余分なファイルも残さない
-    $work = Join-Path $tmp '作業 (A&B) 100%'
-    $jobs = @(1..3 | ForEach-Object { $p = [PowerShell]::Create().AddScript('param($t, $w) [JspAudit.BundledJars]::Restore($t, $w)').AddArgument($ToolRoot).AddArgument($work); @{ P = $p; H = $p.BeginInvoke() } })
-    $all = @($jobs | ForEach-Object { $_.P.EndInvoke($_.H)[0]; $_.P.Dispose() })
-    $jars = @{}; foreach ($f in Get-ChildItem -LiteralPath $work -Recurse -Filter *.jar) { $jars[$f.Name] = & $sha $f.FullName }
-    $lock = [IO.File]::ReadAllText((Join-Path $ToolRoot 'build\dependencies.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
-    $wrong = @($lock.artifacts | Where-Object { $jars["$($_.artifactId)-$($_.version).jar"] -ne $_.sha256 })
-    Add-Case 'U-jar-restore' '同梱の JAR を Base64 から復元すると、公開版の 23 個すべてが dependencies.json（Maven Central の配布物）の SHA-256 と一致する' '26/26/23/0' "$($all[0].Count)/$($jars.Count)/$(@($lock.artifacts).Count)/$($wrong.Count)" $all[0].Dir
-    Add-Case 'U-jar-parallel' '同時に 3 つ復元しても、1 か所にそろい、書きかけのファイルを残さない' '1/0' "$(@($all | ForEach-Object { $_.Dir } | Select-Object -Unique).Count)/$(@(Get-ChildItem -LiteralPath $work -Recurse -Filter *.part).Count)"
-    $lost = @(foreach ($x in Get-ChildItem -LiteralPath $all[0].Dir -Recurse -Filter module.xml) { foreach ($p in ([xml][IO.File]::ReadAllText($x.FullName)).module.resources.'resource-root') { if (-not (Test-Path -LiteralPath (Join-Path $x.DirectoryName $p.path))) { $p.path } } })
-    Add-Case 'U-jar-module' 'module.xml（21 個）も復元先に置き、それが指す JAR は、すべて同じフォルダーにある' '21/0' "$(@(Get-ChildItem -LiteralPath $all[0].Dir -Recurse -Filter module.xml).Count)/$($lost.Count)" ($lost -join ', ')
+$paths = @(Split-JspAuditList ' "lib one.jar" ; ;sub\two.jar ')
+Add-Case 'U-extra-paths' '追加依存の相対パスは起動時の場所を基準にする' "$((Join-Path $PWD 'lib one.jar'))|$((Join-Path $PWD 'sub\two.jar'))" ($paths -join '|')
 
-    # 小さなツールの模型で、使い回し・修復・壊れた入力を確かめる
-    $mini = Join-Path $tmp 'mini'; $m = Join-Path $mini 'engine\public\m\main'; [void][IO.Directory]::CreateDirectory($m)
-    $raw = [byte[]](0..255 + 0..255); [IO.File]::WriteAllBytes((Join-Path $tmp 'a.jar'), $raw)
-    [IO.File]::WriteAllText("$m\module.xml", '<module/>')
-    [void](& (Join-Path $ToolRoot 'build\Build.ps1') -Task Base64 (Join-Path $tmp 'a.jar') -OutDir $m)
-    [IO.File]::WriteAllText("$mini\engine\jars.sha256", "$(& $sha (Join-Path $tmp 'a.jar'))  public/m/main/a.jar`r`n")
-    [void](& (Join-Path $ToolRoot 'build\Build.ps1') -Task Base64 "$m\*.b64" -OutDir (Join-Path $tmp 'back'))
-    Add-Case 'U-b64-roundtrip' '変換スクリプトで Base64 にして戻すと、元と同じになる。Base64 は 76 文字ごとに改行する' "$(& $sha (Join-Path $tmp 'a.jar'))/76" "$(& $sha (Join-Path $tmp 'back\a.jar'))/$(([IO.File]::ReadAllLines("$m\a.jar.b64") | Measure-Object Length -Maximum).Maximum)"
-    $w = Join-Path $tmp 'w'; $r = [JspAudit.BundledJars]::Restore($mini, $w); $jar = Join-Path $r.Dir 'public\m\main\a.jar'
-    $old = [DateTime]::new(2020, 1, 1); [IO.File]::SetLastWriteTime($jar, $old)
-    [void][JspAudit.BundledJars]::Restore($mini, $w)
-    Add-Case 'U-jar-reuse' '復元済みで正しい JAR は、作り直さない' $old ([IO.File]::GetLastWriteTime($jar))
-    [IO.File]::WriteAllBytes($jar, [byte[]]$raw[0..99])
-    [void][JspAudit.BundledJars]::Restore($mini, $w)
-    Add-Case 'U-jar-repair' '復元済みの JAR が壊れていれば、使わずに作り直す' (& $sha (Join-Path $tmp 'a.jar')) (& $sha $jar)
-    [IO.File]::WriteAllText("$m\module.xml", '<module name="m"/>')
-    Add-Case 'U-jar-version' '中身が違う版のツールは、別の場所へ復元する（互いに上書きしない）' $true ([JspAudit.BundledJars]::Restore($mini, $w).Dir -ne $r.Dir)
-    # Base64 としては正しいまま、中身の 1 文字だけを変える。次に、Base64 ではない文字を混ぜる。最後に、ファイルをなくす
-    $text = [IO.File]::ReadAllText("$m\a.jar.b64"); $w2 = Join-Path $tmp 'w2'
-    $seen = @(foreach ($t in ('B' + $text.Substring(1)), ('<<<<<<< HEAD' + $text), $null) {
-        if ($null -eq $t) { [IO.File]::Delete("$m\a.jar.b64") } else { [IO.File]::WriteAllText("$m\a.jar.b64", $t) }
-        Test-Throws { [JspAudit.BundledJars]::Restore($mini, $w2) }
-    })
-    Add-Case 'U-jar-broken' '同梱のテキストが壊れている・ないときは、ファイル名を示して止まり、JAR を作らない' 'True/True/True/0' "$($seen[0] -like '*SHA-256 が*一致しない*a.jar.b64')/$($seen[1] -like 'Base64 として読めない*a.jar.b64')/$($seen[2] -like '*a.jar.b64*')/$(@(Get-ChildItem -LiteralPath $tmp -Recurse -File | Where-Object { $_.FullName.StartsWith("$w2\") }).Count)" ($seen -join ' / ')
-} finally { Remove-Item -LiteralPath $tmp -Recurse -Force }
+# 測定方式の既定値と、外部に公開する選択肢
+Add-Case 'U-mode-default' 'ZIP がない場合は推定する' 'Estimate' (New-JspAuditRequest).Mode
+Add-Case 'U-mode-zip' 'ZIP があれば実測する' 'Zip' (New-JspAuditRequest @{ NewZip = 'test.zip' }).Mode
+Add-Case 'U-mode-explicit' '明示した方式を優先する' 'Estimate' (New-JspAuditRequest @{ Mode = 'Estimate'; OldZip = 'test.zip' }).Mode
+Add-Case 'U-mode-invalid' '未対応の測定方式は受け付けない' $true ((Test-Throws { New-JspAuditRequest @{ Mode = 'unknown' } }) -like '*Zip*Estimate*')
+$cmd = Get-Command (Join-Path $ToolRoot 'JspAudit.ps1')
+$set = $cmd.Parameters['Mode'].Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] }
+Add-Case 'U-mode-cli' 'CLI の選択肢は 2 つだけ' 'Estimate,Zip' (($set.ValidValues | Sort-Object) -join ',')
+$gui = [IO.File]::ReadAllText((Join-Path $ToolRoot 'modules\JspAudit.Gui.psm1'))
+Add-Case 'U-mode-gui' '画面の選択肢は CLI と同じ' 'Estimate,Zip' (([regex]::Matches($gui, '<ComboBoxItem Tag="([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ',')
+
+$c = New-Object JspAudit.Comparison
+$c.RefOld = New-Object JspAudit.UnitResult
+$c.RefNew = New-Object JspAudit.UnitResult
+$c.RefOld.State = [JspAudit.State]::Failed
+$c.RefNew.State = [JspAudit.State]::Failed
+Add-Case 'U-estimate-failed' '両版の推定に失敗した場合は新版の原因を優先して表示する' $true ($c.RefFocus -eq $c.RefNew)
+$c.RefOld.Max = 62000
+Add-Case 'U-estimate-one' '旧版だけ推定できた場合は旧版の値を表示する' $true ($c.RefFocus -eq $c.RefOld)
 
 Complete-TestGroup

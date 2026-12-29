@@ -14,8 +14,9 @@ $wars = Join-Path $WorkRoot 'wars-existing'
 [void](& (Join-Path $PSScriptRoot 'New-TestWar.ps1') -OutDir $wars -Name main)
 $war = Join-Path $wars 'main.war'
 $sha = (Get-FileHash -LiteralPath $war).Hash.ToLowerInvariant()
+$zips = Get-FixtureZips
 $base = @{ War = $war; OutDir = (Join-Path $WorkRoot 'out-existing'); WorkDir = (Join-Path $WorkRoot 'work-existing') }
-function Begin([hashtable]$More) { $a = $base.Clone(); foreach ($k in $More.Keys) { $a[$k] = $More[$k] }; Start-Audit $a $ToolRoot }
+function Begin([hashtable]$More) { $a = $base.Clone(); if ($More['TrustWar']) { $a += $zips }; foreach ($k in $More.Keys) { $a[$k] = $More[$k] }; Start-Audit $a $ToolRoot }
 function Copy-Classes([string]$From, [string]$To) {
     if (Test-Path -LiteralPath $To) { Remove-Item -LiteralPath $To -Recurse -Force }
     foreach ($f in Get-ChildItem -LiteralPath $From -Recurse -File -Filter *.class) {
@@ -40,8 +41,8 @@ $smapOff = Join-Path $WorkRoot 'smap-off.xml'
 if ($Part -eq 'Mapping') { $noSmap = Begin @{ Java = $JdkHome; TrustWar = $true; KeepWork = $true; NewConfig = $smapOff; OldConfig = $smapOff } }
 $make = Wait-Audit (Begin @{ Java = $JdkHome; TrustWar = $true; KeepWork = $true })
 $old = Join-Path $WorkRoot 'classes-810'; $new = Join-Path $WorkRoot 'classes-819'
-Copy-Classes (Join-Path $make.Info.work 'lane_refOld\scratch') $old
-Copy-Classes (Join-Path $make.Info.work 'lane_refNew\scratch') $new
+Copy-Classes (Join-Path $make.Info.work 'lane_old\scratch') $old
+Copy-Classes (Join-Path $make.Info.work 'lane_new\scratch') $new
 Remove-Item -LiteralPath $make.Info.work -Recurse -Force
 Set-Provenance $old $sha '8.1.0' '2026-12-01 10:00 デプロイ後に回収'
 Set-Provenance $new $sha '8.1 Update 9.0' '2026-12-20 10:00 更新後に回収'
@@ -123,10 +124,10 @@ Add-Case 'F-duplicate' '同じ名前の class が 2 か所にあれば二重に�
 if ($Part -eq 'Mapping') {
 # --- SMAP のない生成物 ---
 $r0 = Wait-Audit $noSmap
-$bare = Join-Path $WorkRoot 'classes-nosmap'; Copy-Classes (Join-Path $r0.Info.work 'lane_refNew\scratch') $bare
+$bare = Join-Path $WorkRoot 'classes-nosmap'; Copy-Classes (Join-Path $r0.Info.work 'lane_new\scratch') $bare
 Remove-Item -LiteralPath $r0.Info.work -Recurse -Force
-$with = Get-Unit $make.Data 'refNew' '/limit/near-95.jsp'; $without = Get-Unit $r0.Data 'refNew' '/limit/near-95.jsp'
-Add-Case 'X-smap-stage' 'SMAP の有無は class 全体 bytes だけに影響し、差は SMAP 属性分。code_length は同じ' 'True/True/ECJ 出力そのまま（SMAP 抑止）' "$($with.max -eq $without.max)/$($with.mainBytes - $without.mainBytes -ge $with.classes[0].smapBytes)/$((Get-Lane $r0.Data 'refNew').stage)" "差 $($with.mainBytes - $without.mainBytes) bytes、SMAP 属性 $($with.classes[0].smapBytes) bytes"
+$with = Get-Unit $make.Data 'new' '/limit/near-95.jsp'; $without = Get-Unit $r0.Data 'new' '/limit/near-95.jsp'
+Add-Case 'X-smap-stage' 'SMAP の有無は class 全体 bytes だけに影響し、差は SMAP 属性分。code_length は同じ' 'True/True/ECJ 出力そのまま（SMAP 抑止）' "$($with.max -eq $without.max)/$($with.mainBytes - $without.mainBytes -ge $with.classes[0].smapBytes)/$((Get-Lane $r0.Data 'new').stage)" "差 $($with.mainBytes - $without.mainBytes) bytes、SMAP 属性 $($with.classes[0].smapBytes) bytes"
 $csv = Join-Path $WorkRoot 'map.csv'; [IO.File]::WriteAllText($csv, "class,jsp`r`norg.apache.jsp.limit.near_002d95_jsp,/limit/near-95.jsp`r`norg.apache.jsp.tag.meta.urn_003ajspaudit_003atest.panel_tag,WEB-INF/lib/test-tags.jar!/META-INF/tags/panel.tag`r`n")
 $mapped = Begin @{ AnyClasses = $bare; AnyClassMap = $csv }
 $r = Wait-Audit (Begin @{ AnyClasses = $bare })
@@ -141,7 +142,7 @@ if ($Part -eq 'Damaged') {
 $r = Wait-Audit $precompiled
 $u = Get-Unit $r.Data 'existWar' '/limit/jump.jsp'
 $t4 = Get-Table (Read-Xlsx $r.Info.excel)['04_JSP一覧'] 3
-$row = @($t4 | Where-Object { $_['完全パス（大小文字は WAR のとおり）'] -eq '/limit/jump.jsp' -and $_['測定方式'] -eq '公開版（8.1.9 対応構成）' })[0]
-Add-Case 'X-precompiled' 'WAR 内の事前コンパイル済み class を別枠で測り、再コンパイルとの差を示す' "完全測定/41419/$((Get-Unit $r.Data 'refNew' '/limit/jump.jsp').max - 41419)" "$($u.state)/$($u.max)/$($row['既存 class との差 M'])" $r.Info.excel
+$row = @($t4 | Where-Object { $_['完全パス（大小文字は WAR のとおり）'] -eq '/limit/jump.jsp' -and $_['測定方式'] -eq '製品 8.1.9（zip）' })[0]
+Add-Case 'X-precompiled' 'WAR 内の事前コンパイル済み class を別枠で測り、再コンパイルとの差を示す' "完全測定/41419/$((Get-Unit $r.Data 'new' '/limit/jump.jsp').max - 41419)" "$($u.state)/$($u.max)/$($row['既存 class との差 M'])" $r.Info.excel
 }
 Complete-TestGroup

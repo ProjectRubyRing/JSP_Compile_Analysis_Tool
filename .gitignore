@@ -2,7 +2,7 @@ build/cache/
 dist/
 tests/results/*.log
 tests/results/*.log.err
-# バイナリは登録しない。Base64 のテキスト（*.b64）にする（build\Build.ps1 -Task Base64）
+# バイナリと試験用の生成物は登録しない。
 *.jar
 *.war
 *.class

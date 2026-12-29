@@ -1,0 +1,186 @@
+{
+    "group":  "Modes-Estimate",
+    "finishedAt":  "2026-12-30 03:49:21",
+    "seconds":  155.8,
+    "passed":  22,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "H-main-run",
+                      "title":  "方式を省略すると憶測モードで完了する（main.war）",
+                      "result":  "合格",
+                      "expected":  "1/完了,完了",
+                      "actual":  "1/完了,完了",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_main_20261230_034706\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-main-zip",
+                      "title":  "比較元の ZIP でも両版の測定が完了する（main.war）",
+                      "result":  "合格",
+                      "expected":  "完了,完了",
+                      "actual":  "完了,完了",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_main_20261230_034711\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-main-state-Old",
+                      "title":  "成功・上限超過・失敗の判定が zip モードと一致する（main.war、51 件）",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_main_20261230_034706\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-main-state-New",
+                      "title":  "成功・上限超過・失敗の判定が zip モードと一致する（main.war、51 件）",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_main_20261230_034706\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-patterns-run",
+                      "title":  "方式を省略すると憶測モードで完了する（patterns.war）",
+                      "result":  "合格",
+                      "expected":  "0/完了,完了",
+                      "actual":  "0/完了,完了",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_patterns_20261230_034705\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-patterns-zip",
+                      "title":  "比較元の ZIP でも両版の測定が完了する（patterns.war）",
+                      "result":  "合格",
+                      "expected":  "完了,完了",
+                      "actual":  "完了,完了",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_patterns_20261230_034711\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-patterns-state-Old",
+                      "title":  "成功・上限超過・失敗の判定が zip モードと一致する（patterns.war、11 件）",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_patterns_20261230_034705\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-patterns-state-New",
+                      "title":  "成功・上限超過・失敗の判定が zip モードと一致する（patterns.war、11 件）",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_patterns_20261230_034705\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-steps-run",
+                      "title":  "方式を省略すると憶測モードで完了する（steps.war）",
+                      "result":  "合格",
+                      "expected":  "1/完了,完了",
+                      "actual":  "1/完了,完了",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_steps_20261230_034706\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-steps-zip",
+                      "title":  "比較元の ZIP でも両版の測定が完了する（steps.war）",
+                      "result":  "合格",
+                      "expected":  "完了,完了",
+                      "actual":  "完了,完了",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_steps_20261230_034713\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-steps-state-Old",
+                      "title":  "成功・上限超過・失敗の判定が zip モードと一致する（steps.war、29 件）",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_steps_20261230_034706\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-steps-state-New",
+                      "title":  "成功・上限超過・失敗の判定が zip モードと一致する（steps.war、29 件）",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_steps_20261230_034706\\data\\result.json"
+                  },
+                  {
+                      "id":  "H-error",
+                      "title":  "最大メソッドの誤差が 2% 以内（133 件。同じ値 97 件、平均 0.043%、最大 1.57%: /scriptlet.jsp 1528 → 1552）",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "/scriptlet.jsp 1528 → 1552 ; /scriptlet.jsp 1528 → 1552 ; /tags.jsp 933 → 930 ; /tags.jsp 1060 → 1057 ; /big250.jsp 10049 → 10077 ; /big250.jsp 10049 → 10077 ; /big500.jsp 19799 → 19854 ; /big500.jsp 19799 → 19854 ; /big60.jsp 2644 → 2651 ; /big60.jsp 2644 → 2651"
+                  },
+                  {
+                      "id":  "H-no-engine",
+                      "title":  "Jastow と ECJ を読み込まずに推定する",
+                      "result":  "合格",
+                      "expected":  "False/0",
+                      "actual":  "False/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "H-blank",
+                      "title":  "推定結果を製品実測値に転記しない",
+                      "result":  "合格",
+                      "expected":  "estOld,estNew/0",
+                      "actual":  "estOld,estNew/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "H-over",
+                      "title":  "上限を超えた JSP には、推定の大きさを示す",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "メソッド長超過: メソッド _jspService(HttpServletRequest, HttpServletResponse) が上限の 65,535 バイトを超える（推定 67,421 バイト）／生成 Java の行数内訳（参考）: /limit/over.jsp 8,401 行"
+                  },
+                  {
+                      "id":  "H-console",
+                      "title":  "画面の出力で、推定値であることを示す",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "  憶測モードのメソッド長は推定値です。上限に近い JSP は zip モードで実測してください。"
+                  },
+                  {
+                      "id":  "H-report",
+                      "title":  "全シートに推定値と明記する",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\Modes-Estimate\\out\\JspAudit_main_20261230_034706\\JspAudit_main_20261230_034706.xlsx"
+                  },
+                  {
+                      "id":  "H-diff",
+                      "title":  "比較シートに推定値だけを表示し、差は新版から旧版を引いた値とする",
+                      "result":  "合格",
+                      "expected":  "True/False",
+                      "actual":  "True/False",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "H-no-jdk",
+                      "title":  "JDK のパスが誤っていれば、指定を促す",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "  [注意] Java: <作業場所>\\Modes-Estimate\\no-jdk（bin\\java.exe がない）          → コンパイルするには JDK 21 のフォルダーを指定する。無くても、棚卸しと既存 class の読取りはできる"
+                  },
+                  {
+                      "id":  "H-explicit",
+                      "title":  "明示した憶測モードでは ZIP を開かず、推定プログラムを一度だけ確認する",
+                      "result":  "合格",
+                      "expected":  "0/True/1",
+                      "actual":  "0/True/1",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "H-version",
+                      "title":  "推定が未対応の新版に対して誤った版の推定値を出さない",
+                      "result":  "合格",
+                      "expected":  "4",
+                      "actual":  "4",
+                      "evidence":  ""
+                  }
+              ]
+}

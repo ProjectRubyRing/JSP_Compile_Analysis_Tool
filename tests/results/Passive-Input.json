@@ -1,8 +1,8 @@
 {
     "group":  "Passive-Input",
-    "finishedAt":  "2026-12-29 03:51:31",
-    "seconds":  108.2,
-    "passed":  16,
+    "finishedAt":  "2026-12-30 03:45:15",
+    "seconds":  39.6,
+    "passed":  18,
     "failed":  0,
     "skipped":  0,
     "cases":  [
@@ -13,6 +13,14 @@
                       "expected":  "2/True/True",
                       "actual":  "2/True/True",
                       "evidence":  "ZIP の終端レコードが見つからない（WAR が壊れているか、ZIP 形式ではない）"
+                  },
+                  {
+                      "id":  "F-broken-summary",
+                      "title":  "WAR の破損を対象なしと誤って案内しない",
+                      "result":  "合格",
+                      "expected":  "True/False",
+                      "actual":  "True/False",
+                      "evidence":  ""
                   },
                   {
                       "id":  "F-ear",
@@ -28,7 +36,15 @@
                       "result":  "合格",
                       "expected":  "0/翻訳対象の JSP が WAR 内にない",
                       "actual":  "0/翻訳対象の JSP が WAR 内にない",
-                      "evidence":  "<作業場所>\\Passive-Input\\out-passive\\JspAudit_empty_20261229_035000\\JspAudit_empty_20261229_035000.xlsx"
+                      "evidence":  "<作業場所>\\Passive-Input\\out-passive\\JspAudit_empty_20261230_034454\\JspAudit_empty_20261230_034454.xlsx"
+                  },
+                  {
+                      "id":  "F-empty-summary",
+                      "title":  "JSP がない場合に全件測定したかのような案内を出さない",
+                      "result":  "合格",
+                      "expected":  "True/False",
+                      "actual":  "True/False",
+                      "evidence":  ""
                   },
                   {
                       "id":  "C-container",

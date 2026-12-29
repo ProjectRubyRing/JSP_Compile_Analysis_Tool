@@ -11,7 +11,15 @@ $ErrorActionPreference = 'Stop'
 $Path = (Resolve-Path -LiteralPath $Path).ProviderPath
 $before = @(Get-ChildItem -Path $env:TEMP -Filter 'error*.xml' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 $ng = New-Object System.Collections.ArrayList
-$xl = New-Object -ComObject Excel.Application
+try { $xl = New-Object -ComObject Excel.Application }
+catch {
+    # ブックを開く前の起動失敗だけを、実機を利用できない場合と区別して返す。
+    if ($_.Exception.GetBaseException().HResult -eq -2146959355) {
+        Write-Output 'Excel.Application could not start (0x80080005)'
+        exit 2
+    }
+    throw
+}
 try {
     $xl.Visible = $false
     $xl.DisplayAlerts = $false

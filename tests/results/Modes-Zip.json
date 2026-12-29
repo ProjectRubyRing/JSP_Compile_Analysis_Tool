@@ -1,0 +1,202 @@
+{
+    "group":  "Modes-Zip",
+    "finishedAt":  "2026-12-30 03:50:39",
+    "seconds":  220.9,
+    "passed":  23,
+    "failed":  0,
+    "skipped":  1,
+    "cases":  [
+                  {
+                      "id":  "I-run",
+                      "title":  "3 つの ZIP で両版を測定できる",
+                      "result":  "合格",
+                      "expected":  "1/完了,完了",
+                      "actual":  "1/完了,完了",
+                      "evidence":  "<作業場所>\\Modes-Zip\\out\\JspAudit_main_20261230_034759\\data\\result.json"
+                  },
+                  {
+                      "id":  "I-version",
+                      "title":  "zip の中身から版を判定する",
+                      "result":  "合格",
+                      "expected":  "8.1.0,8.1.9",
+                      "actual":  "8.1.0,8.1.9",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "I-jars",
+                      "title":  "翻訳器・ECJ などは、zip から取り出したものだけを読み込む",
+                      "result":  "合格",
+                      "expected":  "2.2.8.Final,2.2.10.Final/0",
+                      "actual":  "2.2.8.Final,2.2.10.Final/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "I-auto",
+                      "title":  "測定方式を指定しなくても zip を渡せば zip モードになり、新版の 2 つの zip は順序が逆でもよい",
+                      "result":  "合格",
+                      "expected":  "完了,完了",
+                      "actual":  "完了,完了",
+                      "evidence":  "<作業場所>\\Modes-Zip\\out\\JspAudit_main_20261230_034821\\data\\result.json"
+                  },
+                  {
+                      "id":  "I-cache",
+                      "title":  "同じ zip は、前に展開したものを使う",
+                      "result":  "合格",
+                      "expected":  "2",
+                      "actual":  "2",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "I-same-old",
+                      "title":  "再実行しても class が SHA-256 まで一致する（51 件）",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\Modes-Zip\\out\\JspAudit_main_20261230_034759\\data\\result.json"
+                  },
+                  {
+                      "id":  "I-same-new",
+                      "title":  "再実行しても class が SHA-256 まで一致する（51 件）",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  "<作業場所>\\Modes-Zip\\out\\JspAudit_main_20261230_034759\\data\\result.json"
+                  },
+                  {
+                      "id":  "I-bad-partial",
+                      "title":  "測れない指定では理由を示す: 片方の ZIP が壊れている場合の環境チェック",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,144 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,144 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] EAP の ZIP（8.1.0 欄）: cut.zip（cut.zip を zip として読めない（形式が不正か、ダウンロードが途中で切れている可能性があります）。中央ディレクトリの終わりレコードが見つかりません。）\n         → 本体の ZIP（jboss-eap-8.1.0.zip）を指定する\n  [OK] EAP の ZIP（8.1.9 欄）: jboss-eap-8.1.9-maven-repository.zip → <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%\\eap\\63267b119215（検出した版 8.1.9、Jastow 2.2.10.Final、ECJ 3.33.0.v20230218-1114）\n  [OK] WAR の信頼確認: 利用者が信頼できる WAR と確認した\n  [OK] エンジン: 製品 8.1.9（zip）: 読込み成功。Jastow 2.2.10.Final / ECJ v20230218-1114, 3.33.0 / Undertow 2.3.26.Final\n\n採用する測定方式: 製品 8.1.9（zip）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n"
+                  },
+                  {
+                      "id":  "I-bad-same",
+                      "title":  "測れない指定では理由を示す: 両版の欄に同じ本体 ZIP を指定",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,116 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,116 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [OK] EAP の ZIP（8.1.0 欄）: jboss-eap-8.1.0.zip → <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%\\eap\\d5b9d8031326（検出した版 8.1.0、Jastow 2.2.8.Final、ECJ 3.33.0.v20230218-1114）\n  [不可] EAP の ZIP（8.1.9 欄）: jboss-eap-8.1.0.zip（旧版と新版に同じ ZIP が指定されています。）\n         → 比較する版ごとに異なる ZIP を指定する\n  [OK] WAR の信頼確認: 利用者が信頼できる WAR と確認した\n  [OK] エンジン: 製品 8.1.0（zip）: 読込み成功。Jastow 2.2.8.Final / ECJ v20230218-1114, 3.33.0 / Undertow 2.3.18.Final\n\n採用する測定方式: 製品 8.1.0（zip）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n"
+                  },
+                  {
+                      "id":  "I-bad-duplicate",
+                      "title":  "測れない指定では理由を示す: 同じリポジトリを 2 回指定",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,144 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,144 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] EAP の ZIP（8.1.9 欄）: jboss-eap-8.1.9-maven-repository.zip、jboss-eap-8.1.9-maven-repository.zip（同じ版の欄に本体または Maven リポジトリの ZIP が複数あります。版ごとに 1 つだけ指定してください。）\n         → jboss-eap-8.1.9-maven-repository.zip を指定し、必要に応じて installation-manager の ZIP を追加する\n\n採用する測定方式: WAR の棚卸しと既存 class の読取り（コンパイルなし）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n\n「不可」の項目を直してから、もう一度実行してください。\n"
+                  },
+                  {
+                      "id":  "I-bad-none",
+                      "title":  "測れない指定では理由を示す: zip モードを選んだが、zip の指定がない",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,138 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,138 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] 測定方式: EAP の zip が指定されていない\n         → 8.1.0 の本体 ZIP または 8.1.9 の Maven リポジトリ ZIP を指定する\n\n採用する測定方式: WAR の棚卸しと既存 class の読取り（コンパイルなし）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n\n「不可」の項目を直してから、もう一度実行してください。\n"
+                  },
+                  {
+                      "id":  "I-bad-cut",
+                      "title":  "測れない指定では理由を示す: 途中で切れた zip",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,136 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,136 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] EAP の ZIP（8.1.0 欄）: cut.zip（cut.zip を zip として読めない（形式が不正か、ダウンロードが途中で切れている可能性があります）。中央ディレクトリの終わりレコードが見つかりません。）\n         → 本体の ZIP（jboss-eap-8.1.0.zip）を指定する\n\n採用する測定方式: WAR の棚卸しと既存 class の読取り（コンパイルなし）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n\n「不可」の項目を直してから、もう一度実行してください。\n"
+                  },
+                  {
+                      "id":  "I-bad-missing",
+                      "title":  "測れない指定では理由を示す: 存在しない zip",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,153 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,153 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] EAP の ZIP（8.1.0 欄）: x.zip（zip が見つからない: <ツール>\\build\\cache\\fixtures\\x.zip）\n         → 本体の ZIP（jboss-eap-8.1.0.zip）を指定する\n\n採用する測定方式: WAR の棚卸しと既存 class の読取り（コンパイルなし）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n\n「不可」の項目を直してから、もう一度実行してください。\n"
+                  },
+                  {
+                      "id":  "I-bad-kind",
+                      "title":  "測れない指定では理由を示す: EAP でも Maven リポジトリでもない zip",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,129 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,129 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] EAP の ZIP（8.1.0 欄）: jboss-eap-8.1.9-installation-manager.zip（jboss-eap-8.1.9-installation-manager.zip は EAP 本体でも Maven リポジトリでもない（先頭の中身: jboss-eap-8.1.9-installation-manager/bin、jboss-eap-8.1.9-installation-manager/lib））\n         → 本体の ZIP（jboss-eap-8.1.0.zip）を指定する\n\n採用する測定方式: WAR の棚卸しと既存 class の読取り（コンパイルなし）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n\n「不可」の項目を直してから、もう一度実行してください。\n"
+                  },
+                  {
+                      "id":  "I-bad-swap",
+                      "title":  "測れない指定では理由を示す: 8.1.9 の zip を 8.1.0 の欄に指定",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,120 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,120 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] EAP の ZIP（8.1.0 欄）: jboss-eap-8.1.9-maven-repository.zip（この欄は 8.1.0 用だが、検出した版は 8.1.9）\n         → 正しい版の ZIP を指定する。意図した指定なら「版の不一致を許可」を選ぶ\n\n採用する測定方式: WAR の棚卸しと既存 class の読取り（コンパイルなし）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n\n「不可」の項目を直してから、もう一度実行してください。\n"
+                  },
+                  {
+                      "id":  "I-bad-swap-new",
+                      "title":  "測れない指定では理由を示す: 8.1.0 の zip を 8.1.9 の欄に指定",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,127 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,127 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] EAP の ZIP（8.1.9 欄）: jboss-eap-8.1.0.zip（この欄は 8.1.9 用だが、検出した版は 8.1.0）\n         → 正しい版の ZIP を指定する。意図した指定なら「版の不一致を許可」を選ぶ\n\n採用する測定方式: WAR の棚卸しと既存 class の読取り（コンパイルなし）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n\n「不可」の項目を直してから、もう一度実行してください。\n"
+                  },
+                  {
+                      "id":  "I-bad-jar",
+                      "title":  "測れない指定では理由を示す: Jastow の JAR が入っていない Maven リポジトリ",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,127 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,127 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] EAP の ZIP（8.1.9 欄）: no-jastow.zip（JSP のコンパイルに必要な JAR が zip の中にない: io.undertow.jastow:jastow）\n         → jboss-eap-8.1.9-maven-repository.zip を指定し、必要に応じて installation-manager の ZIP を追加する\n\n採用する測定方式: WAR の棚卸しと既存 class の読取り（コンパイルなし）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n\n「不可」の項目を直してから、もう一度実行してください。\n"
+                  },
+                  {
+                      "id":  "I-bad-no-pack",
+                      "title":  "測れない指定では理由を示す: モジュール定義が入っていない Maven リポジトリ",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  "JspAudit 1.0.0\n\n環境チェック\n  [OK] WAR: <作業場所>\\Modes-Zip\\wars\\main.war（201,134 bytes、2026-12-30 03:47:00）\n  [OK] 出力先: <作業場所>\\Modes-Zip\\out（空き 7,127 MB）\n  [OK] 作業フォルダー: <作業場所>\\Modes-Zip\\作業 (zip\u0026class) 100%（空き 7,127 MB）\n  [注意] Java: Java 17.0.11（Oracle Corporation、17.0.11+7-LTS-207） <JDK>［利用者の指定］\n         → 推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める\n  [不可] EAP の ZIP（8.1.9 欄）: no-pack.zip（no-pack.zip に、モジュールの定義（Galleon 機能パック）が見つからない。8.1.0 の本体の zip も指定すると、そのモジュール定義に 8.1.9 の JAR を当てはめて測定できる）\n         → jboss-eap-8.1.9-maven-repository.zip を指定し、必要に応じて installation-manager の ZIP を追加する\n\n採用する測定方式: WAR の棚卸しと既存 class の読取り（コンパイルなし）\n  根拠: zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。\n\n「不可」の項目を直してから、もう一度実行してください。\n"
+                  },
+                  {
+                      "id":  "I-no-pack",
+                      "title":  "モジュール定義が無い Maven リポジトリでも、8.1.0 の本体の zip があれば、その定義に 8.1.9 の JAR を当てはめて測れる",
+                      "result":  "合格",
+                      "expected":  "完了/2.2.10.Final",
+                      "actual":  "完了/2.2.10.Final",
+                      "evidence":  "<作業場所>\\Modes-Zip\\out\\JspAudit_patterns_20261230_035002\\data\\result.json"
+                  },
+                  {
+                      "id":  "I-partial",
+                      "title":  "旧版の ZIP が破損しても新版は測定し、部分失敗を返す",
+                      "result":  "合格",
+                      "expected":  "1/失敗/完了",
+                      "actual":  "1/失敗/完了",
+                      "evidence":  "<作業場所>\\Modes-Zip\\out\\JspAudit_patterns_20261230_035016\\data\\result.json"
+                  },
+                  {
+                      "id":  "I-single",
+                      "title":  "旧版だけの場合は新版の値と版間差を空欄にする",
+                      "result":  "合格",
+                      "expected":  "完了/製品未指定/0",
+                      "actual":  "完了/製品未指定/0",
+                      "evidence":  "<作業場所>\\Modes-Zip\\out\\JspAudit_steps_20261230_035025\\data\\result.json"
+                  },
+                  {
+                      "id":  "I-single-rank",
+                      "title":  "旧版だけでも超過・上限付近のページに順位を付ける",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "I-new-only",
+                      "title":  "新版だけで測定でき、旧版の値と版間差は空欄になる",
+                      "result":  "合格",
+                      "expected":  "製品未指定/完了/0/0",
+                      "actual":  "製品未指定/完了/0/0",
+                      "evidence":  "<作業場所>\\Modes-Zip\\out\\JspAudit_patterns_20261230_035036\\data\\result.json"
+                  },
+                  {
+                      "id":  "I-real",
+                      "title":  "本物の EAP の zip を使う試験",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "zip がない。再現: tests\\Test-Modes.ps1 -Part Zip -JdkHome \u003cJDK21\u003e -WorkRoot \u003c作業場所\u003e -OldZip \u003cjboss-eap-8.1.0.zip\u003e -NewZip \u003cmaven-repository.zip\u003e -NewManagerZip \u003cinstallation-manager.zip\u003e。期待: 測定でき、試験用 ZIPと値が一致する",
+                      "evidence":  ""
+                  }
+              ]
+}

@@ -1,5 +1,5 @@
 /*
- * 本物の Jastow・ECJ を呼び出して測るためのヘルパー。製品（EAP_HOME）でも、同梱の公開版でも同じものを使う（zip モードでは、このソースを利用者の JDK でコンパイルする）。
+ * EAP の ZIP に含まれる Jastow と ECJ を呼び出す。利用者が指定した JDK でコンパイルする。
  *
  * ソースは 1 ファイルだが、ビルドするとクラス名で 3 つの JAR に分ける。それぞれ別のクラスローダーで読み込むため、
  * 境目（Main → ModuleLauncher → Engine）はリフレクションで呼び出す。
@@ -257,8 +257,8 @@ final class Main {
 /**
  * JBoss Modules を使って翻訳エンジンと WAR のクラスローダーを組み立てる。
  *
- * <p>製品版では EAP_HOME の jboss-modules.jar と modules 配下（layers.conf・レイヤー・アドオンを含む）を、
- * 公開版では同梱のモジュール定義を使う。どちらも同じ経路で io.undertow.jsp と org.eclipse.jdt.ecj を
+ * <p>ZIP から取り出した jboss-modules.jar と modules 配下（レイヤー・アドオンを含む）から
+ * io.undertow.jsp と org.eclipse.jdt.ecj をモジュールとして
  * 読み込むので、JAR の無差別な連結や、WAR 側に入っているコンパイラによる上書きは起きない。</p>
  *
  * <p>WAR のモジュールは EAP の ModuleSpecProcessor と同じ順序（システム依存 → WAR 自身のリソース）で組み立てる。</p>
@@ -347,8 +347,7 @@ final class ModuleLauncher {
 
     /**
      * WAR 用モジュール。job の dep 行は「モジュール名 TAB フラグ」で、フラグは次の文字の組合せ。
-     * s = META-INF/services を取り込む、o = 無くてもよい、m = META-INF を取り込む、u = 利用者指定、
-     * j = jakartaee-api の重複パッケージ（servlet / el / jsp / annotation）を除外する。
+     * s = META-INF/services を取り込む、o = 無くてもよい、m = META-INF を取り込む、u = 利用者指定。
      */
     private static ModuleSpec appSpec(ModuleLoader base, Map<String, List<String>> job,
                                       List<String> resolved, Map<String, String> unresolved) throws Exception {
@@ -368,12 +367,6 @@ final class ModuleLauncher {
             }
             resolved.add(name);
             MultiplePathFilterBuilder in = PathFilters.multiplePathFilterBuilder(true);
-            if (flags.indexOf('j') >= 0) {
-                for (String pkg : new String[] {"jakarta/servlet", "jakarta/el", "jakarta/annotation"}) {
-                    in.addFilter(PathFilters.is(pkg), false);
-                    in.addFilter(PathFilters.isChildOf(pkg), false);
-                }
-            }
             if (flags.indexOf('m') < 0) {
                 if (flags.indexOf('s') >= 0) {
                     in.addFilter(PathFilters.getMetaInfServicesFilter(), true);
@@ -1565,8 +1558,7 @@ final class EcjMessages {
 /**
  * JSP 設定の既定値を、その製品自身の undertow サブシステム（JspDefinition）から読む。
  *
- * <p>8.1.0 と 8.1.9 で既定値が同じだと決めつけないため、指定された EAP_HOME ごとに実物を確認する。
- * 公開版には該当するモジュールがないので、何も出力しない。</p>
+ * <p>ZIP ごとに既定値を確認する。対象モジュールがない場合は何も出力しない。</p>
  */
 final class ProductDefaults {
 
