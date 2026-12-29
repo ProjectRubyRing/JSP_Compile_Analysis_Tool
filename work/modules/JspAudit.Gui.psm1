@@ -47,13 +47,16 @@ $script:Xaml = @'
         <TextBlock Grid.Row="2" Style="{StaticResource L}" Text="測定方式"/>
         <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal">
           <ComboBox x:Name="Mode" Width="330" Margin="0,2" AutomationProperties.Name="測定方式">
-            <ComboBoxItem Tag="Auto" Content="自動（推奨）" IsSelected="True"/>
+            <ComboBoxItem Tag="Auto" Content="自動（推奨）" IsSelected="True" ToolTip="EAP の zip があれば zip モード、EAP_HOME があれば製品、どちらもなければ base64 モードで測定する"/>
+            <ComboBoxItem Tag="Base64" Content="base64 モード（同梱の公開版 JAR を復元）" ToolTip="同梱の Base64 から公開版の JAR を復元して測定する。EAP_HOME を指定した版は製品で測定する"/>
+            <ComboBoxItem Tag="Zip" Content="zip モード（EAP の zip を使う）" ToolTip="「製品・既存生成物」タブで指定した EAP の zip から、モジュールを取り出して測定する"/>
+            <ComboBoxItem Tag="Estimate" Content="推測モード（JDK だけ。推定値）" ToolTip="EAP の JAR も同梱の Base64 も使わず、「詳細設定」タブの JDK だけで大きさを推定する。実測ではない"/>
             <ComboBoxItem Tag="Product" Content="製品（指定した EAP_HOME だけ）"/>
             <ComboBoxItem Tag="Public" Content="公開版（EAP なしの参考測定）"/>
             <ComboBoxItem Tag="All" Content="製品と公開版"/>
             <ComboBoxItem Tag="Passive" Content="棚卸しのみ（コンパイルしない）"/>
           </ComboBox>
-          <TextBlock Style="{StaticResource Note}" Text="自動: EAP_HOME があれば製品で、なければ同梱の公開版で測定する" VerticalAlignment="Center" Margin="12,0,0,0"/>
+          <TextBlock x:Name="ModeNote" Style="{StaticResource Note}" Text="" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="540"/>
         </StackPanel>
         <CheckBox x:Name="Trust" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" AutomationProperties.Name="この WAR は信頼できる">
           <TextBlock TextWrapping="Wrap" Text="この WAR は信頼できる（コンパイル中に、WAR 内のタグ検証クラスなどが動くことがある。確認しない場合は、棚卸しと既存 class の読取りだけを行う）"/>
@@ -166,8 +169,13 @@ function Show-JspAuditWindow {
 
     # --- 製品・既存生成物 ---
     foreach ($s in @(@('Old', $request.OldVersion, '旧版'), @('New', $request.NewVersion, '新版'))) {
-        $p = & $newGroup $ui.ProductPanel "製品 $($s[1])（$($s[2])）" $true '持っている方だけの指定でよい。指定しなければ「製品未指定」になる。EAP_HOME は読み取るだけで変更しない。'
+        $p = & $newGroup $ui.ProductPanel "製品 $($s[1])（$($s[2])）" $true '持っている方だけの指定でよい。指定しなければ「製品未指定」になる。EAP_HOME と zip は読み取るだけで変更しない。'
         & $newRow $p 'EAP_HOME' "$($s[0])Home" 'folder' '' 'jboss-modules.jar と modules があるフォルダー'
+        if ($s[0] -eq 'Old') { & $newRow $p 'EAP 本体の zip' 'OldZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使う。jboss-eap-$($s[1]).zip" }
+        else {
+            & $newRow $p 'maven-repository の zip' 'NewZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使う。jboss-eap-$($s[1])-maven-repository.zip"
+            & $newRow $p 'installation-manager の zip' 'NewManagerZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使う。jboss-eap-$($s[1])-installation-manager.zip"
+        }
         & $newRow $p '設定ファイル（任意）' "$($s[0])Config" 'file' '設定ファイル|*.xml;*.txt;*.json;*.dmr|すべて|*.*' '実環境の standalone.xml / domain.xml、または jboss-cli で setting=jsp を read-resource した出力'
         & $newRow $p '対象の servlet-container（任意）' "$($s[0])Container" '' '' '設定ファイルに複数あるときの名前。空欄なら default-servlet-container を使う'
         & $newRow $p '追加モジュールの置き場所（任意）' "$($s[0])Modules" 'folder' '' '標準の modules とは別の場所にあるモジュール。複数は「;」で区切る'
@@ -263,10 +271,19 @@ function Show-JspAuditWindow {
             $window.Cursor = $null
         }
     }
+    $modeNotes = @{
+        Auto = 'EAP の zip があれば zip モード、EAP_HOME があれば製品、どちらもなければ同梱の公開版（base64）で測定する'
+        Base64 = '同梱の Base64 から公開版の JAR を復元して測定する。EAP_HOME を指定した版は製品で測定する'
+        Zip = '「製品・既存生成物」タブで EAP の zip を指定する。同梱の Base64 は使わない'
+        Estimate = '「詳細設定」タブの JDK 21 だけで大きさを推定する。値は実測ではない'
+        Product = '指定した EAP_HOME だけで測定する'; Public = '同梱の公開版だけで測定する'; All = '指定した EAP_HOME と、同梱の公開版の両方で測定する'; Passive = 'WAR の中身と、既存の class だけを調べる'
+    }
+    $showNote = { $ui.ModeNote.Text = $modeNotes[[string]$ui.Mode.SelectedItem.Tag] }
+    & $showNote
     $stale = { $state.Plan = $null; $ui.Start.IsEnabled = [bool]$ui.War.Text.Trim(); $ui.Hint.Text = '' }
     foreach ($b in @($ui.War, $ui.OutDir) + @($fields.Values | Where-Object { $_ -is [Windows.Controls.TextBox] })) { $b.Add_TextChanged({ & $stale }.GetNewClosure()) }
     foreach ($c in @($ui.Trust) + @($fields.Values | Where-Object { $_ -is [Windows.Controls.CheckBox] })) { $c.Add_Click({ & $stale }.GetNewClosure()) }
-    $ui.Mode.Add_SelectionChanged({ & $stale }.GetNewClosure())
+    $ui.Mode.Add_SelectionChanged({ & $stale; & $showNote }.GetNewClosure())
     $ui.Start.IsEnabled = [bool]$ui.War.Text.Trim()
 
     $ui.WarBrowse.Add_Click({ & $browse $ui.War 'file' 'WAR|*.war|すべて|*.*' }.GetNewClosure())

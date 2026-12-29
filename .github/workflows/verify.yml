@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [ 'Unit,Public,Bat', 'Passive-NoJdk,Passive-Input,Passive-Output,Existing-Provenance,Existing-Damaged,Existing-Mapping', 'Trap-Stuck,Trap-Cancel,Excel', 'Product-Both,Product-Single,Product-Wrong', capture, gui ]
+        what: [ 'Unit,Public,Bat', 'Passive-NoJdk,Passive-Input,Passive-Output,Existing-Provenance,Existing-Damaged,Existing-Mapping', 'Trap-Stuck,Trap-Cancel,Excel', 'Product-Both,Product-Single,Product-Wrong', 'Modes-Estimate,Modes-Zip', realzip, capture, gui ]
     steps:
       - uses: actions/checkout@v4
         with: { path: ci, fetch-depth: 0 }
@@ -48,8 +48,16 @@ jobs:
           if ('${{ matrix.what }}' -eq 'capture') { powershell.exe -NoProfile -File D:\v\base\tests\New-TestWar.ps1 -OutDir D:\v\wars }
           foreach ($v in 'base', 'work') {
             if (-not (Test-Path D:\v\$v)) { continue }
+            if ($v -eq 'base' -and '${{ matrix.what }}' -match 'Modes|realzip') { continue }
             "== $v"
-            if ('${{ matrix.what }}' -eq 'capture') {
+            if ('${{ matrix.what }}' -eq 'realzip') {
+              curl.exe -sSfL -o D:\v\ee.zip https://repo1.maven.org/maven2/org/wildfly/wildfly-ee-galleon-pack/35.0.1.Final/wildfly-ee-galleon-pack-35.0.1.Final.zip
+              curl.exe -sSfL -o D:\v\core.zip https://repo1.maven.org/maven2/org/wildfly/core/wildfly-core-galleon-pack/27.0.1.Final/wildfly-core-galleon-pack-27.0.1.Final.zip
+              python ci\ci\mkzips.py ci\ci D:\v\dist.zip D:\v\base\engine\public D:\v\zips D:\v\ee.zip D:\v\core.zip
+              powershell.exe -NoProfile -File D:\v\work\tests\New-TestWar.ps1 -OutDir D:\v\wars
+              powershell.exe -NoProfile -File ci\ci\realzip.ps1 -Tool D:\v\work -Out D:\v\rz -Jdk $jdk -Zips D:\v\zips -OldHome D:\v\eap\eap-8.1.0 -NewHome D:\v\eap\eap-8.1.9 -Wars D:\v\wars
+              $emit += "D:\v\rz"
+            } elseif ('${{ matrix.what }}' -eq 'capture') {
               powershell.exe -NoProfile -File ci\ci\capture.ps1 -Tool D:\v\$v -Out D:\v\cap-$v -Jdk $jdk -OldHome D:\v\eap\eap-8.1.0 -NewHome D:\v\eap\eap-8.1.9 -Wars D:\v\wars
               Remove-Item D:\v\cap-$v\work -Recurse -Force
               $emit += "D:\v\cap-$v"

@@ -184,6 +184,11 @@ namespace JspAudit
         private List<Comparison> refRanked;
         private bool product;
         private bool reference;
+        /// <summary>参考の列が推測モードの値か（そうでなければ公開版の実測）。</summary>
+        private bool estimate;
+        /// <summary>参考の列の呼び名と、その値の性質を示す一文。</summary>
+        private string refName = "公開版";
+        private string refNote = "公開版の値は「公開版で実測・EAP への適用は参考」。";
         private readonly string ov;
         private readonly string nv;
 
@@ -201,6 +206,12 @@ namespace JspAudit
         {
             product = Ran(run.OldLane) || Ran(run.NewLane) || run.Lanes.Exists(delegate(Lane l) { return l.Kind == Lane.Existing && l.Side.Length > 0; });
             reference = Ran(run.RefOldLane) || Ran(run.RefNewLane);
+            estimate = (run.RefOldLane ?? run.RefNewLane) != null && (run.RefOldLane ?? run.RefNewLane).Kind == Lane.Estimate;
+            if (estimate)
+            {
+                refName = "推測モード";
+                refNote = "大きさはすべて推定値（javac で再現した近い値）で、Jastow・ECJ で測った値ではない。";
+            }
             ranked = new List<Comparison>(run.Comparisons);
             ranked.Sort(delegate(Comparison a, Comparison b) { return Comparer.Order(a.Priority, Tie(a), a.Key, b.Priority, Tie(b), b.Key); });
             refRanked = new List<Comparison>(run.Comparisons);
@@ -292,7 +303,7 @@ namespace JspAudit
             CellStyle n = CellStyle.Default;
             n.Color = Mid;
             s.Begin();
-            s.Text(note + (reference && s.Name != S9 ? "　公開版の値は「公開版で実測・EAP への適用は参考」。" : ""), n);
+            s.Text(note + (reference && s.Name != S9 ? "　" + refNote : ""), n);
             s.End(14);
             CellStyle g = Head();
             g.Fill = Mid;
@@ -414,11 +425,11 @@ namespace JspAudit
             CellStyle b = p.AsBold();
             Lines(s, "WAR: " + Path.GetFileName(run.Options.WarPath) + "　調査日時: " + run.StartedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "　実行 ID: " + run.RunId, p, 0);
 
-            if (!product && reference) { Section(s, "公開版による参考測定（JBoss EAP 製品では測定していない）"); }
+            if (!product && reference) { Section(s, estimate ? "推測モードによる推定（JBoss EAP のコンパイラでは測定していない）" : "公開版による参考測定（JBoss EAP 製品では測定していない）"); }
             else { Section(s, "測定方式と比較可否"); }
             Lines(s, "測定方式: " + (run.Options.ModeLabel ?? "—"), b, 0);
             Lines(s, "比較可否: " + Comparability(), p, 0);
-            if (reference) { Lines(s, "公開版の値は「公開版で実測・EAP への適用は参考」。製品の欄には転記していない。", p, 0); }
+            if (reference) { Lines(s, refNote + (estimate ? "上限に近い JSP は、base64 モードか zip モード、EAP_HOME で測り直す。" : "") + "製品の欄には転記していない。", estimate ? b : p, 0); }
             foreach (string n in run.Notices) { Lines(s, "注意: " + n, b, 0); }
             if (run.WarError != null) { Lines(s, "WAR を開けないため、何も測定していない: " + run.WarError, b, 0); }
             if (run.Cancelled) { Lines(s, "この結果は途中で中止したもの。未処理の件数は下の集計の「未測定」を参照。", b, 0); }
@@ -432,7 +443,7 @@ namespace JspAudit
             Section(s, "測定方式別の集計（各行の状態は排他で、合計は対象数に一致。完全測定率 = 完全測定 ÷ 対象数）");
             Totals(s);
 
-            Section(s, "残りが少ない順（成功した JSP の上位 10 件" + (!product && reference ? "。公開版の値による参考" : "") + "）");
+            Section(s, "残りが少ない順（成功した JSP の上位 10 件" + (!product && reference ? "。" + refName + "の値による参考" : "") + "）");
             Top10(s);
 
             Section(s, "対象と判定基準");
@@ -459,7 +470,7 @@ namespace JspAudit
             }
             string head = "製品どうしは比較不能" + (why.Count == 0 ? "（両版で成功した JSP がない）" : "（" + string.Join("、", why.ToArray()) + "）");
             int r = run.Comparisons.FindAll(delegate(Comparison c) { return c.RefComparable; }).Count;
-            return head + (r > 0 ? "。公開版どうしの参考差は " + r + " 件で計算" : "");
+            return head + (r > 0 ? "。" + refName + "どうしの参考差は " + r + " 件で計算" : "");
         }
 
         private void FirstLook(Sheet s, CellStyle p, CellStyle b)
@@ -502,7 +513,7 @@ namespace JspAudit
             if (both) { Lines(s, x.Count == 0 ? "0 件（両版で測定した範囲）。" : x.Count + " 件: " + Paths(x, 3) + "。" + LaneRunner.OneLine(x[0].Reason), p, 1); }
             else { Lines(s, "製品 " + ov + " と " + nv + " の両方の測定がないため、判定できない。", p, 1); }
             List<Comparison> rx = refRanked.FindAll(delegate(Comparison c) { return c.RefPriority == Comparer.NewlyTooLong; });
-            if (!both && Side(run.RefOldLane) && Side(run.RefNewLane)) { Lines(s, "参考（公開版どうし）: " + (rx.Count == 0 ? "0 件。" : rx.Count + " 件: " + Paths(rx, 3)), p, 1); }
+            if (!both && Side(run.RefOldLane) && Side(run.RefNewLane)) { Lines(s, "参考（" + refName + "どうし）: " + (rx.Count == 0 ? "0 件。" : rx.Count + " 件: " + Paths(rx, 3)), p, 1); }
 
             // 2
             Lines(s, "2. 成功した中で上限に近い JSP と、版による増減", b, 0);
@@ -514,9 +525,9 @@ namespace JspAudit
             Lines(s, AreaSummary(), p, 1);
 
             // 4
-            Lines(s, "4. 製品がない場合に、実環境で優先して再確認する JSP（公開版の結果による参考順位）", b, 0);
+            Lines(s, "4. 製品がない場合に、実環境で優先して再確認する JSP（" + refName + "の結果による参考順位）", b, 0);
             List<Comparison> r4 = refRanked.FindAll(delegate(Comparison c) { return c.RefPriority >= 1 && c.RefPriority <= 4; });
-            Lines(s, !reference ? "公開版による測定をしていない。" : (r4.Count == 0 ? "公開版で注意以上の JSP はない。" : r4.Count + " 件: " + Paths(r4, 3) + "（03_優先調査の「参考」を参照）"), p, 1);
+            Lines(s, !reference ? "公開版による測定をしていない。" : (r4.Count == 0 ? refName + "で注意以上の JSP はない。" : r4.Count + " 件: " + Paths(r4, 3) + "（03_優先調査の「参考」を参照）"), p, 1);
 
             // 5
             Lines(s, "5. 測れなかったものと、再測定に必要なもの", b, 0);
@@ -527,7 +538,7 @@ namespace JspAudit
 
         private string NearSummary(List<Comparison> l, bool r)
         {
-            string head = r ? "参考（公開版）: " : (product ? "製品: " : "");
+            string head = r ? "参考（" + refName + "）: " : (product ? "製品: " : "");
             if (!r && !product) { return "製品での測定がない。"; }
             int danger = 0, warn = 0, notice = 0;
             UnitResult min = null;
@@ -826,7 +837,7 @@ namespace JspAudit
 
         /// <summary>
         /// 列グループの先頭列だけを常に表示し、残りを開閉できるようにする。
-        /// 製品の測定がなく公開版だけのときは、参考の列を左へ寄せる。
+        /// 製品の測定がなく公開版か推測モードだけのときは、参考の列を左へ寄せる。
         /// </summary>
         private void CompareSheet()
         {
@@ -839,7 +850,7 @@ namespace JspAudit
             };
             string[] side = { "計測状態", "危険度", "最大メソッド M", "残り", "_jspService", "主 class 全体", "最大メソッドの場所" };
             double[] sideW = { 13, 9, 10, 9, 11, 10.5, 32 };
-            string refTitle = "参考: 公開版（製品の値ではない）";
+            string refTitle = estimate ? "推定値: 推測モード（実際のコンパイラの値ではない）" : "参考: 公開版（製品の値ではない）";
             Action judge = delegate { group("判定（製品 " + ov + " → " + nv + "）", new string[] { "優先区分", "新−旧 最大メソッド", "新 残り", "判定理由" }, new double[] { 15, 10.5, 9, 40 }); };
             Action refs = delegate
             {
@@ -912,7 +923,7 @@ namespace JspAudit
             Sheet s = book.Add(S3);
             s.Col("区分", 9).Col("順位", 5.5).Col("対象パス", 36).Col("優先区分", 14).Col("調査理由", 46).Col("測定方式", 18).Col("該当メソッド", 32)
                 .Col("箇所", 15).Col("最大 M", 9.5).Col("残り", 8.5).Col("主な取込元（最大メソッド内の命令 bytes・参考）", 40).Col("次に確認する箇所", 46);
-            Header(s, "製品版・参考（公開版）・要確認を分けて順位を付けた。残りは「追記できる JSP の文字数」ではない。", null, 3);
+            Header(s, "製品版・参考（" + refName + "）・要確認を分けて順位を付けた。残りは「追記できる JSP の文字数」ではない。", null, 3);
             int n = 0;
             n += Rows03(s, "製品版", ranked, false, n);
             n += Rows03(s, "参考", refRanked, true, n);
@@ -1409,7 +1420,7 @@ namespace JspAudit
                 foreach (string n in run.War.Web.Notes) { row("WAR", "再現していない指定", n, null); }
             }
             row("版間の条件差", "製品 " + ov + " → " + nv, run.Conditions, "差の原因を 1 つに決めるための根拠ではない");
-            row("版間の条件差", "公開版 8.1.0 対応 → 8.1.9 対応", run.RefConditions, "参考");
+            row("版間の条件差", refName + " 8.1.0 対応 → 8.1.9 対応", run.RefConditions, "参考");
             foreach (Lane l in run.Lanes) { LaneRows(l, row); }
             foreach (string u in run.Options.Unconfirmed) { row("未確認事項", "—", u, null); }
         }
@@ -1426,13 +1437,14 @@ namespace JspAudit
             {
                 Dictionary<string, object> j = Json.Obj(Json.Get(l.Engine, "java"));
                 row(t, "JDK", Json.Str(j, "runtime") + "（" + Json.Str(j, "vendor") + "、" + Json.Str(j, "vm") + "）", Json.Str(j, "home"));
-                row(t, "Jastow／ECJ／Undertow", l.JastowVersion + "／" + l.EcjVersion + "／" + Json.Str(l.Engine, "undertowVersion"), "実際に読み込んだクラスが返した版");
+                if (l.Kind == Lane.Estimate) { row(t, "推定に使ったもの", "JDK の javac と、engine\\estimate にある API の宣言", "Jastow・ECJ・Undertow・EAP の JAR は読み込んでいない"); }
+                else { row(t, "Jastow／ECJ／Undertow", l.JastowVersion + "／" + l.EcjVersion + "／" + Json.Str(l.Engine, "undertowVersion"), "実際に読み込んだクラスが返した版"); }
                 foreach (object o in Json.List(l.Engine, "classes"))
                 {
                     Dictionary<string, object> c = Json.Obj(o);
                     row(t, "読込み元: " + Json.Str(c, "role"), Json.Str(c, "error") ?? Json.Str(c, "jar"), Json.Str(c, "class") + "　" + (Json.Str(c, "Implementation-Version") ?? Json.Str(c, "Bundle-Version")) + "　SHA-256 " + Json.Str(c, "sha256"));
                 }
-                row(t, "実効モジュールパス", Json.Str(l.Engine, "moduleFinder"), "JBoss Modules がレイヤー・アドオン・オーバーレイを解決した結果");
+                if (l.Kind != Lane.Estimate) { row(t, "実効モジュールパス", Json.Str(l.Engine, "moduleFinder"), "JBoss Modules がレイヤー・アドオン・オーバーレイを解決した結果"); }
             }
             foreach (Setting s in l.Settings)
             {

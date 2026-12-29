@@ -8,6 +8,8 @@
 //   ClassFile:    class ファイルの読取り（code_length）
 //   Smap:         SMAP の読取りと、取込元ごとの内訳
 //   Eap:          EAP_HOME の検査と、JSP 設定の読取り
+//   EapZip:       EAP の zip から、測定に使う EAP_HOME を組み立てる
+//   HelperBuilder: Java のヘルパーを、指定された JDK でコンパイルする
 //   BundledJars:  同梱の JAR を Base64 から復元する
 //   JvmProcess:   Java の検査と、子プロセスの起動・監視
 //   LaneProbe:    エンジンを読み込めるかの確認
@@ -297,6 +299,7 @@ namespace JspAudit
     {
         public const string Product = "製品";
         public const string Public = "公開版";
+        public const string Estimate = "推測";
         public const string Existing = "既存生成物";
 
         public string Id;
@@ -317,8 +320,14 @@ namespace JspAudit
         public TimeSpan Elapsed;
         public string JavaExe;
         public string BootJar;
-        /// <summary>復元したヘルパー JAR（jspaudit-*.jar）のあるフォルダー。</summary>
+        /// <summary>ヘルパー JAR（jspaudit-*.jar）のあるフォルダー。Base64 から復元したものか、zip モードで JDK から作ったもの。</summary>
         public string HelperDir;
+        /// <summary>推測モードで使うプログラムの JAR と、API の宣言（engine\estimate）、作ったものを残すフォルダー。</summary>
+        public string EstimatorJar;
+        public string EstimateDir;
+        public string EstimateCache;
+        /// <summary>推測モードでまねる版（「8.1.0」か「8.1.9」）。</summary>
+        public string EstimateAs;
         public List<string> ModuleRoots = new List<string>();
         public List<string> ExtraJars = new List<string>();
         public List<string> ExtraModules = new List<string>();
@@ -3038,6 +3047,724 @@ namespace JspAudit
     }
 
     // ============================================================================================
+    // EapZip: EAP の zip から、測定に使う EAP_HOME を組み立てる
+    // ============================================================================================
+
+    /// <summary>
+    /// 利用者が渡した EAP の zip から、モジュールを取り出して EAP_HOME と同じ並びのフォルダーを作る。できたフォルダーは、指定された EAP_HOME と同じように検査し、測定に使う。
+    ///   - EAP 本体の zip（jboss-eap-8.1.0.zip）は、jboss-modules.jar と modules をそのまま取り出す
+    ///   - Maven リポジトリの zip（jboss-eap-8.1.9-maven-repository.zip）は、中の Galleon 機能パックにあるモジュール定義と、チャンネルのマニフェストに書かれた版の JAR を組み合わせる
+    ///   - installation-manager の zip は、版の確認と、リポジトリに無い JAR を補うために使う
+    /// zip の種類はファイル名ではなく中身で見分ける。作ったものは zip の SHA-256 で区別して作業フォルダーに残し、次からはそれを使う。
+    /// </summary>
+    public sealed class EapZip
+    {
+        private const string Format = "1";
+        private const string Marker = "jspaudit-zip.txt";
+        private const string JspModule = "modules/system/layers/base/io/undertow/jsp/main/module.xml";
+
+        public string Home;
+        /// <summary>zip の中身から分かった版（「8.1.9」）。分からなければ null。</summary>
+        public string Version;
+        public readonly List<string> Evidence = new List<string>();
+        public readonly List<string> Warnings = new List<string>();
+        public readonly List<string> Errors = new List<string>();
+
+        private static readonly Dictionary<string, string> Hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>これが欠けると JSP をコンパイルできないモジュール。</summary>
+        private static readonly string[] Required =
+        {
+            "io/undertow/core", "io/undertow/servlet", "io/undertow/jsp", "org/eclipse/jdt/ecj", "jakarta/servlet/api", "jakarta/servlet/jsp/api", "jakarta/el/api", "org/jboss/logging"
+        };
+
+        /// <summary>開いた zip 1 個。</summary>
+        private sealed class Source : IDisposable
+        {
+            public string File;
+            public string Name { get { return Path.GetFileName(File); } }
+            public ZipArchive Zip;
+            public Dictionary<string, ZipArchiveEntry> Files = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+            /// <summary>EAP 本体なら、jboss-modules.jar のある階層（「jboss-eap-8.1/」）。</summary>
+            public string Server;
+            /// <summary>Maven リポジトリなら、その先頭（「…/maven-repository/」）。</summary>
+            public string Repository;
+
+            public Source(string file, Stream stream)
+            {
+                File = file;
+                Zip = new ZipArchive(stream, ZipArchiveMode.Read, false);
+                foreach (ZipArchiveEntry e in Zip.Entries)
+                {
+                    string n = e.FullName.Replace('\\', '/');
+                    if (n.EndsWith("/", StringComparison.Ordinal)) { continue; }
+                    Files[n] = e;
+                    if (n.EndsWith("/" + JspModule, StringComparison.Ordinal) || n == JspModule)
+                    {
+                        string root = n.Substring(0, n.Length - JspModule.Length);
+                        if (Server == null || root.Length < Server.Length) { Server = root; }
+                    }
+                    Match m = Regex.Match(n, @"^(?<root>(?:.*/)?)(?:org/jboss|io/undertow|org/wildfly|jakarta)/(?:[^/]+/)*(?<a>[^/]+)/(?<v>[^/]+)/\k<a>-\k<v>[^/]*\.(?:jar|pom|zip|yaml)$");
+                    if (m.Success && (Repository == null || m.Groups["root"].Length < Repository.Length)) { Repository = m.Groups["root"].Value; }
+                }
+                if (Server != null && !Files.ContainsKey(Server + "jboss-modules.jar")) { Server = null; }
+                if (Server != null) { Repository = null; }
+            }
+
+            public void Dispose() { Zip.Dispose(); }
+
+            /// <summary>中身の説明。種類が違ったときの案内に使う。</summary>
+            public string Describe()
+            {
+                if (Server != null) { return "EAP 本体（jboss-modules.jar と modules がある）"; }
+                if (Repository != null) { return "Maven リポジトリ"; }
+                List<string> top = new List<string>();
+                foreach (string n in Files.Keys)
+                {
+                    string[] p = n.Split('/');
+                    string t = p.Length > 2 ? p[0] + "/" + p[1] : n;
+                    if (!top.Contains(t)) { top.Add(t); }
+                    if (top.Count == 3) { break; }
+                }
+                return "EAP 本体でも Maven リポジトリでもない（先頭の中身: " + string.Join("、", top.ToArray()) + "）";
+            }
+        }
+
+        /// <summary>
+        /// main は測定する版の zip（順不同）。fallback は、JAR が足りないときに使うもう一方の版の zip（無ければ null）。
+        /// 読めない、足りない、種類が違うときは Errors に理由を入れて返す。
+        /// </summary>
+        public static EapZip Prepare(IEnumerable<string> main, string fallback, string workRoot)
+        {
+            EapZip z = new EapZip();
+            List<Source> open = new List<Source>();
+            try
+            {
+                foreach (string f in main) { z.Open(f, open); }
+                if (z.Errors.Count > 0) { return z; }
+                Source server = open.Find(delegate(Source s) { return s.Server != null; });
+                Source repository = server != null ? null : open.Find(delegate(Source s) { return s.Repository != null; });
+                if (server == null && repository == null)
+                {
+                    foreach (Source s in open) { z.Errors.Add(s.Name + " は " + s.Describe()); }
+                    return z;
+                }
+                Source spare = null;
+                if (repository != null && !string.IsNullOrEmpty(fallback) && File.Exists(fallback))
+                {
+                    List<Source> extra = new List<Source>();
+                    z.Open(fallback, extra);
+                    open.AddRange(extra);
+                    if (z.Errors.Count > 0) { return z; }
+                    spare = extra[0].Server != null ? extra[0] : null;
+                }
+                StringBuilder key = new StringBuilder(Format);
+                foreach (Source s in open) { if (server == null || s == server) { key.Append('\n').Append(Hash(s.File)); } }
+                string parent = Path.Combine(workRoot, "eap");
+                z.Home = Path.Combine(parent, Archive.BytesSha256(Encoding.UTF8.GetBytes(key.ToString())).Substring(0, 12));
+                if (z.Load()) { return z; }
+
+                foreach (Source s in open)
+                {
+                    if (server == null || s == server) { z.Evidence.Add(s.Name + "（" + (s.Server != null ? "EAP 本体" : s.Repository != null ? "Maven リポジトリ" : "その他") + "、SHA-256 " + Hash(s.File) + "）"); }
+                }
+                string temp = Path.Combine(parent, "t" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                try
+                {
+                    Directory.CreateDirectory(temp);
+                    if (server != null) { z.CopyServer(server, temp); }
+                    else { new Assembly(z, repository, open.FindAll(delegate(Source s) { return s != repository && s != spare; }), spare, temp).Run(); }
+                    if (z.Errors.Count > 0) { return z; }
+                    z.Save(temp);
+                    z.Place(temp);
+                }
+                finally { Remove(temp); }
+                return z;
+            }
+            catch (InvalidDataException e) { z.Errors.Add("zip の中身を読み出せない（壊れているか、ダウンロードが途中で切れている）: " + e.Message); return z; }
+            catch (PathTooLongException) { z.Errors.Add("展開先のパスが長すぎる: " + workRoot + "。「作業フォルダー」に短いパスを指定する"); return z; }
+            catch (UnauthorizedAccessException e) { z.Errors.Add("zip を展開できない: " + e.Message); return z; }
+            catch (IOException e) { z.Errors.Add("zip を展開できない: " + e.Message); return z; }
+            finally { foreach (Source s in open) { s.Dispose(); } }
+        }
+
+        private void Open(string file, List<Source> into)
+        {
+            string name = Path.GetFileName(file);
+            if (!File.Exists(file)) { Errors.Add("zip が見つからない: " + file); return; }
+            FileStream f = null;
+            try
+            {
+                f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                into.Add(new Source(file, f));
+                f = null;
+            }
+            catch (InvalidDataException) { Errors.Add(name + " を zip として読めない（zip ではないか、ダウンロードが途中で切れている）"); }
+            catch (IOException e) { Errors.Add(name + " を開けない: " + e.Message); }
+            catch (UnauthorizedAccessException e) { Errors.Add(name + " を開けない: " + e.Message); }
+            finally { if (f != null) { f.Dispose(); } }
+        }
+
+        /// <summary>ファイルの SHA-256。大きいので、同じファイル（場所・大きさ・更新時刻）なら 2 回目は計算しない。</summary>
+        private static string Hash(string file)
+        {
+            FileInfo i = new FileInfo(file);
+            string key = i.FullName + "|" + i.Length + "|" + i.LastWriteTimeUtc.Ticks;
+            lock (Hashes)
+            {
+                string h;
+                if (!Hashes.TryGetValue(key, out h)) { h = Archive.FileSha256(file); Hashes[key] = h; }
+                return h;
+            }
+        }
+
+        // ---- 作ったものの保存と再利用 ----
+
+        private bool Load()
+        {
+            string file = Path.Combine(Home, Marker);
+            if (!File.Exists(file)) { return false; }
+            foreach (string l in File.ReadAllLines(file, Encoding.UTF8))
+            {
+                string[] p = l.Split(new char[] { '\t' }, 2);
+                if (p.Length < 2) { continue; }
+                if (p[0] == "version") { Version = p[1]; }
+                else if (p[0] == "evidence") { Evidence.Add(p[1]); }
+                else if (p[0] == "warning") { Warnings.Add(p[1]); }
+            }
+            Evidence.Add("前に展開したものを使った: " + Home);
+            return true;
+        }
+
+        private void Save(string dir)
+        {
+            StringBuilder b = new StringBuilder();
+            if (Version != null) { b.Append("version\t").Append(Version).Append("\r\n"); }
+            foreach (string e in Evidence) { b.Append("evidence\t").Append(e).Append("\r\n"); }
+            foreach (string w in Warnings) { b.Append("warning\t").Append(w).Append("\r\n"); }
+            File.WriteAllText(Path.Combine(dir, Marker), b.ToString(), new UTF8Encoding(false));
+        }
+
+        private void Place(string temp)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { Directory.Move(temp, Home); return; }
+                catch (IOException)
+                {
+                    // 同時に動いた別の実行が先に作っていれば、それを使う。ウイルス対策ソフトが触っているだけなら、少し待つ
+                    if (File.Exists(Path.Combine(Home, Marker))) { return; }
+                    if (i == 20) { throw; }
+                    Thread.Sleep(500);
+                }
+            }
+        }
+
+        private static void Remove(string dir)
+        {
+            try { if (Directory.Exists(dir)) { Directory.Delete(dir, true); } }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private static string Target(string dir, string relative)
+        {
+            foreach (string p in relative.Split('/'))
+            {
+                if (p.Length == 0 || p == "." || p == ".." || p.IndexOf(':') >= 0) { throw new InvalidDataException("zip の中に、展開先の外を指す名前がある: " + relative); }
+            }
+            return Path.Combine(dir, relative.Replace('/', Path.DirectorySeparatorChar));
+        }
+
+        private static void Extract(ZipArchiveEntry e, string file)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            long size;
+            using (Stream i = e.Open())
+            using (FileStream o = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 65536)) { i.CopyTo(o, 65536); size = o.Length; }
+            if (size != e.Length) { throw new InvalidDataException(e.FullName + " の大きさが、zip の記録と違う"); }
+        }
+
+        private static string Text(ZipArchiveEntry e)
+        {
+            using (StreamReader r = new StreamReader(e.Open(), Encoding.UTF8)) { return r.ReadToEnd(); }
+        }
+
+        private void CopyServer(Source s, string dir)
+        {
+            int count = 0;
+            foreach (KeyValuePair<string, ZipArchiveEntry> f in s.Files)
+            {
+                if (!f.Key.StartsWith(s.Server, StringComparison.Ordinal)) { continue; }
+                string n = f.Key.Substring(s.Server.Length);
+                if (n != "jboss-modules.jar" && n != "version.txt" && !n.StartsWith("modules/", StringComparison.Ordinal) && !n.StartsWith(".installation/", StringComparison.Ordinal)) { continue; }
+                Extract(f.Value, Target(dir, n));
+                count++;
+            }
+            Evidence.Add("取り出したファイル: " + count + " 個（jboss-modules.jar、version.txt、modules、.installation）");
+        }
+
+        // ---- Maven リポジトリからの組立て ----
+
+        private sealed class Assembly
+        {
+            private readonly EapZip z;
+            private readonly Source repository;
+            private readonly List<Source> others;
+            private readonly Source spare;
+            private readonly string dir;
+            /// <summary>「groupId:artifactId」→ 版。チャンネルのマニフェストに書かれたもの。</summary>
+            private readonly Dictionary<string, string> channel = new Dictionary<string, string>(StringComparer.Ordinal);
+            /// <summary>「groupId:artifactId[::classifier]」→ 版。機能パックに書かれたもの。</summary>
+            private readonly Dictionary<string, string> packed = new Dictionary<string, string>(StringComparer.Ordinal);
+            private readonly HashSet<string> done = new HashSet<string>(StringComparer.Ordinal);
+            private readonly List<string> missing = new List<string>();
+            private readonly List<string> supplied = new List<string>();
+            private readonly List<string> changed = new List<string>();
+            /// <summary>ほかの zip にある JAR。ファイル名で探す。</summary>
+            private Dictionary<string, KeyValuePair<Source, ZipArchiveEntry>> byName;
+            private int modules;
+            private int jars;
+
+            public Assembly(EapZip z, Source repository, List<Source> others, Source spare, string dir)
+            {
+                this.z = z;
+                this.repository = repository;
+                this.others = others;
+                this.spare = spare;
+                this.dir = dir;
+            }
+
+            public void Run()
+            {
+                ReadChannel();
+                foreach (Source o in others)
+                {
+                    Match m = Regex.Match(o.Name, @"(\d+\.\d+\.\d+)");
+                    if (m.Success && z.Version != null && !EapInfo.SameUpdate(z.Version, m.Groups[1].Value)) { z.Warnings.Add(o.Name + " の版が、" + repository.Name + " の版（" + z.Version + "）と違う"); }
+                }
+                List<Source> packs = OpenPacks();
+                try
+                {
+                    if (packs.Count > 0) { foreach (Source p in packs) { FromPack(p); } }
+                    else if (spare != null && channel.Count > 0) { FromServer(); }
+                    else
+                    {
+                        z.Errors.Add(repository.Name + " に、モジュールの定義（Galleon 機能パック）が" + (channel.Count == 0 ? "も、版の一覧（チャンネルのマニフェスト）も" : "") + "見つからない。"
+                            + (channel.Count == 0 ? "8.1.9 の Maven リポジトリの zip か確かめる" : "8.1.0 の本体の zip も指定すると、そのモジュール定義に 8.1.9 の JAR を当てはめて測定できる"));
+                        return;
+                    }
+                }
+                finally { foreach (Source p in packs) { p.Dispose(); } }
+
+                string bootVersion;
+                string boot = Path.Combine(dir, "jboss-modules.jar");
+                if (!CopyJar("org.jboss.modules", "jboss-modules", "", boot, out bootVersion) && spare != null)
+                {
+                    Extract(spare.Files[spare.Server + "jboss-modules.jar"], boot);
+                    supplied.Add("jboss-modules.jar");
+                }
+                if (!File.Exists(boot)) { z.Errors.Add("zip の中に jboss-modules の JAR がない"); }
+                foreach (string r in Required)
+                {
+                    string m = "modules/system/layers/base/" + r + "/main";
+                    if (!done.Contains(m + "/module.xml")) { z.Errors.Add("JSP のコンパイルに必要なモジュールが zip の中にない: " + r.Replace('/', '.')); }
+                    foreach (string x in missing) { if (x.StartsWith(m + "\t", StringComparison.Ordinal)) { z.Errors.Add("JSP のコンパイルに必要な JAR が zip の中にない: " + x.Split('\t')[1]); } }
+                }
+                z.Evidence.Add("組み立てた構成: モジュール " + modules + " 個、JAR " + jars + " 個");
+                if (supplied.Count > 0) { z.Warnings.Add("Maven リポジトリに無い JAR を、ほかの zip から補った: " + supplied.Count + " 個（" + Some(supplied) + "）"); }
+                if (changed.Count > 0) { z.Warnings.Add("マニフェストの版の JAR が無く、リポジトリにある別の版を使った: " + changed.Count + " 個（" + Some(changed) + "）"); }
+                List<string> rest = missing.ConvertAll(delegate(string x) { return x.Split('\t')[1]; });
+                if (rest.Count > 0 && z.Errors.Count == 0) { z.Warnings.Add("zip の中に見つからず、モジュールから外した JAR: " + rest.Count + " 個（" + Some(rest) + "）。JSP のコンパイルに必要な JAR はそろっている"); }
+            }
+
+            private static string Some(List<string> list)
+            {
+                return string.Join("、", list.GetRange(0, Math.Min(3, list.Count)).ToArray()) + (list.Count > 3 ? " など" : "");
+            }
+
+            /// <summary>「…-manifest.yaml」のうち EAP のチャンネルのものを選び、版の一覧を読む。</summary>
+            private void ReadChannel()
+            {
+                string best = null;
+                Version top = null;
+                Match at = null;
+                foreach (string n in repository.Files.Keys)
+                {
+                    Match m = Regex.Match(n, @"/eap-(?<line>\d+\.\d+)/(?<v>(?<n>\d+(?:\.\d+){1,3})[^/]*)/eap-[^/]*-manifest\.yaml$");
+                    if (!m.Success) { continue; }
+                    Match r = Regex.Match(m.Groups["v"].Value, @"redhat-0*(\d+)$");
+                    string[] p = m.Groups["n"].Value.Split('.');
+                    Version v = new Version(int.Parse(p[0], CultureInfo.InvariantCulture), int.Parse(p[1], CultureInfo.InvariantCulture),
+                        p.Length > 2 ? int.Parse(p[2], CultureInfo.InvariantCulture) : 0, r.Success ? int.Parse(r.Groups[1].Value, CultureInfo.InvariantCulture) : 0);
+                    if (top == null || v > top) { top = v; best = n; at = m; }
+                }
+                if (best == null) { z.Warnings.Add(repository.Name + " に EAP のチャンネルのマニフェストが見つからず、版を機能パックの記録で決めた"); return; }
+                foreach (Match m in Regex.Matches(Text(repository.Files[best]), "groupId:\\s*[\"']?([^\"'\\s]+)[\"']?\\s+artifactId:\\s*[\"']?([^\"'\\s]+)[\"']?\\s+version:\\s*[\"']?([^\"'\\s]+)[\"']?"))
+                {
+                    channel[m.Groups[1].Value + ":" + m.Groups[2].Value] = m.Groups[3].Value;
+                }
+                // チャンネルの版「1.9.0.GA-redhat-…」の 2 つ目の数が、EAP の更新番号になる
+                z.Version = at.Groups["line"].Value + "." + top.Minor + (top.Build > 0 ? "." + top.Build : "");
+                z.Evidence.Add("チャンネルのマニフェスト: " + Path.GetFileName(best) + "（EAP " + z.Version + "、" + channel.Count + " 件）");
+                string file = Path.Combine(dir, ".installation", "manifest.yaml");
+                Extract(repository.Files[best], file);
+            }
+
+            private List<Source> OpenPacks()
+            {
+                // 「groupId:artifactId」→ 版 → エントリ
+                Dictionary<string, SortedDictionary<string, string>> found = new Dictionary<string, SortedDictionary<string, string>>(StringComparer.Ordinal);
+                foreach (string n in repository.Files.Keys)
+                {
+                    if (!n.EndsWith(".zip", StringComparison.Ordinal) || (n.IndexOf("galleon-pack", StringComparison.Ordinal) < 0 && n.IndexOf("feature-pack", StringComparison.Ordinal) < 0)) { continue; }
+                    string[] p = n.Substring(repository.Repository.Length).Split('/');
+                    if (p.Length < 4 || p[p.Length - 1] != p[p.Length - 3] + "-" + p[p.Length - 2] + ".zip") { continue; }
+                    string ga = string.Join(".", p, 0, p.Length - 3) + ":" + p[p.Length - 3];
+                    if (!found.ContainsKey(ga)) { found[ga] = new SortedDictionary<string, string>(StringComparer.Ordinal); }
+                    found[ga][p[p.Length - 2]] = n;
+                }
+                List<Source> packs = new List<Source>();
+                Dictionary<Source, string> text = new Dictionary<Source, string>();
+                Dictionary<Source, string> name = new Dictionary<Source, string>();
+                foreach (KeyValuePair<string, SortedDictionary<string, string>> f in found)
+                {
+                    string wanted;
+                    string entry = null;
+                    if (channel.TryGetValue(f.Key, out wanted)) { f.Value.TryGetValue(wanted, out entry); }
+                    if (entry == null) { foreach (string v in f.Value.Values) { entry = v; } }
+                    string file = Path.Combine(dir, "pack" + packs.Count + ".zip");
+                    Extract(repository.Files[entry], file);
+                    Source s = new Source(file, new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.DeleteOnClose));
+                    if (!s.Files.ContainsKey("feature-pack.xml")) { s.Dispose(); continue; }
+                    packs.Add(s);
+                    text[s] = Text(s.Files["feature-pack.xml"]);
+                    name[s] = f.Key;
+                    z.Evidence.Add("機能パック: " + Path.GetFileName(entry));
+                    ZipArchiveEntry versions;
+                    if (!s.Files.TryGetValue("resources/wildfly/artifact-versions.properties", out versions)) { continue; }
+                    foreach (string l in Text(versions).Split('\n'))
+                    {
+                        // 「g:a[::classifier]=g:a:版:classifier:拡張子」
+                        Match m = Regex.Match(l.Trim(), @"^([^=#]+)=[^:]+:[^:]+:([^:]+)");
+                        if (m.Success && !packed.ContainsKey(m.Groups[1].Value)) { packed[m.Groups[1].Value] = m.Groups[2].Value; }
+                    }
+                }
+                // ほかの機能パックの土台になっているものは後にする。同じファイルがあれば、上に載るほうを使う
+                List<Source> order = new List<Source>();
+                foreach (bool used in new bool[] { false, true })
+                {
+                    foreach (Source s in packs)
+                    {
+                        bool u = false;
+                        foreach (Source o in packs) { u |= o != s && text[o].IndexOf(name[s], StringComparison.Ordinal) >= 0; }
+                        if (u == used) { order.Add(s); }
+                    }
+                }
+                return order;
+            }
+
+            private void FromPack(Source pack)
+            {
+                foreach (KeyValuePair<string, ZipArchiveEntry> f in pack.Files)
+                {
+                    Match m = Regex.Match(f.Key, @"^packages/[^/]+/(?:pm/wildfly/module|content)/(modules/.+)$");
+                    if (!m.Success || !done.Add(m.Groups[1].Value)) { continue; }
+                    string relative = m.Groups[1].Value;
+                    if (!relative.EndsWith("/module.xml", StringComparison.Ordinal)) { Extract(f.Value, Target(dir, relative)); continue; }
+                    Module(relative, Text(f.Value), delegate(string folder, string name)
+                    {
+                        Match a = Regex.Match(name, @"^\$\{([^:}?]+):([^:}?]+)(?::([^:}?]*))?(?::([^:}?]*))?(?:\?[^}]*)?\}$");
+                        if (!a.Success) { return null; }
+                        string version;
+                        string classifier = a.Groups[4].Value;
+                        string part = Path.Combine(folder, "part.jar");
+                        if (!CopyJar(a.Groups[1].Value, a.Groups[2].Value, classifier, part, out version)) { return ""; }
+                        return a.Groups[2].Value + "-" + version + (classifier.Length > 0 ? "-" + classifier : "") + ".jar";
+                    });
+                }
+            }
+
+            /// <summary>機能パックが無いとき。8.1.0 のモジュール定義を使い、JAR をマニフェストの版に差し替える。</summary>
+            private void FromServer()
+            {
+                z.Warnings.Add(repository.Name + " に機能パックがないため、" + spare.Name + " のモジュール定義に、マニフェストの版の JAR を当てはめた");
+                Dictionary<string, string[]> known = new Dictionary<string, string[]>(StringComparer.Ordinal);
+                ZipArchiveEntry old;
+                if (spare.Files.TryGetValue(spare.Server + ".installation/manifest.yaml", out old))
+                {
+                    foreach (Match m in Regex.Matches(Text(old), "groupId:\\s*[\"']?([^\"'\\s]+)[\"']?\\s+artifactId:\\s*[\"']?([^\"'\\s]+)[\"']?\\s+version:\\s*[\"']?([^\"'\\s]+)[\"']?"))
+                    {
+                        known[m.Groups[2].Value + "-" + m.Groups[3].Value] = new string[] { m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value };
+                    }
+                }
+                string root = spare.Server + "modules/";
+                foreach (KeyValuePair<string, ZipArchiveEntry> f in spare.Files)
+                {
+                    if (!f.Key.StartsWith(root, StringComparison.Ordinal) || f.Key.EndsWith(".jar", StringComparison.Ordinal)) { continue; }
+                    string relative = f.Key.Substring(spare.Server.Length);
+                    done.Add(relative);
+                    if (!relative.EndsWith("/module.xml", StringComparison.Ordinal)) { Extract(f.Value, Target(dir, relative)); continue; }
+                    string source = f.Key.Substring(0, f.Key.Length - "module.xml".Length);
+                    Module(relative, Text(f.Value), delegate(string folder, string name)
+                    {
+                        ZipArchiveEntry jar;
+                        if (!name.EndsWith(".jar", StringComparison.Ordinal) || !spare.Files.TryGetValue(source + name, out jar)) { return null; }
+                        string part = Path.Combine(folder, "part.jar");
+                        string stem = name.Substring(0, name.Length - 4);
+                        for (int i = stem.Length; i > 0; i = stem.LastIndexOf('-', i - 1))
+                        {
+                            string[] g;
+                            if (!known.TryGetValue(stem.Substring(0, i), out g)) { continue; }
+                            string version;
+                            string classifier = stem.Substring(i).TrimStart('-');
+                            if (channel.ContainsKey(g[0] + ":" + g[1]) && channel[g[0] + ":" + g[1]] != g[2] && CopyJar(g[0], g[1], classifier, part, out version))
+                            {
+                                return g[1] + "-" + version + (classifier.Length > 0 ? "-" + classifier : "") + ".jar";
+                            }
+                            break;
+                        }
+                        Extract(jar, part);
+                        return name;
+                    });
+                }
+            }
+
+            /// <summary>
+            /// module.xml の JAR の指定をファイル名に直して書き出す。
+            /// place は JAR を part.jar として置き、使うファイル名を返す。JAR でなければ null、見つからなければ空文字列を返す。
+            /// </summary>
+            private void Module(string relative, string xml, Func<string, string, string> place)
+            {
+                string folder = Path.GetDirectoryName(Target(dir, relative));
+                Directory.CreateDirectory(folder);
+                string owner = relative.Substring(0, relative.Length - "/module.xml".Length);
+                string text = Regex.Replace(xml, @"<(artifact\s+name|resource-root\s+path)=(""[^""]*""|'[^']*')([^>]*?)(/?)>", delegate(Match m)
+                {
+                    string value = m.Groups[2].Value.Substring(1, m.Groups[2].Value.Length - 2);
+                    string name = place(folder, value);
+                    if (name == null) { return m.Value; }
+                    if (name.Length == 0)
+                    {
+                        missing.Add(owner + "\t" + value.Trim('$', '{', '}'));
+                        return "<!-- " + value.Replace("--", "- -") + " は zip の中にない -->" + (m.Groups[4].Length == 0 ? "<resource-root path=\"none\">" : "");
+                    }
+                    string target = Path.Combine(folder, name);
+                    if (File.Exists(target)) { File.Delete(target); }
+                    File.Move(Path.Combine(folder, "part.jar"), target);
+                    jars++;
+                    return "<resource-root path=\"" + name + "\"" + m.Groups[3].Value + m.Groups[4].Value + ">";
+                });
+                text = text.Replace("</artifact>", "</resource-root>");
+                // 残った「${g:a}」は版の表示（module の version 属性など）
+                text = Regex.Replace(text, @"\$\{([^:}?]+:[^:}?]+)[^}]*\}", delegate(Match m) { return Find(m.Groups[1].Value, "") ?? "unknown"; });
+                File.WriteAllText(Target(dir, relative), text, new UTF8Encoding(false));
+                modules++;
+            }
+
+            private string Find(string ga, string classifier)
+            {
+                string v;
+                return channel.TryGetValue(ga, out v) || packed.TryGetValue(ga + (classifier.Length > 0 ? "::" + classifier : ""), out v) || packed.TryGetValue(ga, out v) ? v : null;
+            }
+
+            /// <summary>座標の JAR を file に置く。リポジトリ、ほかの zip の順に探す。</summary>
+            private bool CopyJar(string group, string artifact, string classifier, string file, out string version)
+            {
+                string folder = repository.Repository + group.Replace('.', '/') + "/" + artifact + "/";
+                string tail = (classifier.Length > 0 ? "-" + classifier : "") + ".jar";
+                List<string> wanted = new List<string>();
+                string v;
+                if (channel.TryGetValue(group + ":" + artifact, out v)) { wanted.Add(v); }
+                v = Find(group + ":" + artifact, classifier);
+                if (v != null && !wanted.Contains(v)) { wanted.Add(v); }
+                if (packed.TryGetValue(group + ":" + artifact + (classifier.Length > 0 ? "::" + classifier : ""), out v) && !wanted.Contains(v)) { wanted.Add(v); }
+                ZipArchiveEntry e;
+                foreach (string w in wanted)
+                {
+                    if (!repository.Files.TryGetValue(folder + w + "/" + artifact + "-" + w + tail, out e)) { continue; }
+                    Extract(e, file);
+                    if (w != wanted[0]) { changed.Add(artifact + " " + wanted[0] + " → " + w); }
+                    version = w;
+                    return true;
+                }
+                foreach (string w in wanted)
+                {
+                    KeyValuePair<Source, ZipArchiveEntry> other;
+                    if (!Others().TryGetValue(artifact + "-" + w + tail, out other)) { continue; }
+                    Extract(other.Value, file);
+                    supplied.Add(artifact + "-" + w + tail);
+                    version = w;
+                    return true;
+                }
+                // 記録された版の JAR がどこにもなければ、リポジトリに 1 つだけある版を使う
+                string only = null;
+                int count = 0;
+                foreach (string n in repository.Files.Keys)
+                {
+                    if (!n.StartsWith(folder, StringComparison.Ordinal)) { continue; }
+                    string[] p = n.Substring(folder.Length).Split('/');
+                    if (p.Length == 2 && p[1] == artifact + "-" + p[0] + tail) { only = p[0]; count++; }
+                }
+                if (count == 1)
+                {
+                    Extract(repository.Files[folder + only + "/" + artifact + "-" + only + tail], file);
+                    changed.Add(artifact + " " + (wanted.Count > 0 ? wanted[0] : "（記録なし）") + " → " + only);
+                    version = only;
+                    return true;
+                }
+                version = null;
+                return false;
+            }
+
+            private Dictionary<string, KeyValuePair<Source, ZipArchiveEntry>> Others()
+            {
+                if (byName != null) { return byName; }
+                byName = new Dictionary<string, KeyValuePair<Source, ZipArchiveEntry>>(StringComparer.Ordinal);
+                List<Source> all = new List<Source>(others);
+                if (spare != null) { all.Add(spare); }
+                foreach (Source s in all)
+                {
+                    foreach (KeyValuePair<string, ZipArchiveEntry> f in s.Files)
+                    {
+                        string n = f.Key.Substring(f.Key.LastIndexOf('/') + 1);
+                        if (n.EndsWith(".jar", StringComparison.Ordinal) && !byName.ContainsKey(n)) { byName[n] = new KeyValuePair<Source, ZipArchiveEntry>(s, f.Value); }
+                    }
+                }
+                return byName;
+            }
+        }
+    }
+
+    // ============================================================================================
+    // HelperBuilder: Java のヘルパーを、指定された JDK でコンパイルする
+    // ============================================================================================
+
+    /// <summary>
+    /// 推測モードと zip モードは、同梱の JAR（Base64）を使わない。必要な Java のプログラムは、src\java のソースから、測定に使う JDK の javac で作る。
+    /// できた JAR は、ソースと JDK と相手の JAR が同じなら次も使う。
+    /// </summary>
+    public static class HelperBuilder
+    {
+        private static readonly string[] Modules =
+        {
+            "io/undertow/core", "io/undertow/servlet", "io/undertow/jsp", "org/eclipse/jdt/ecj", "org/jboss/logging", "org/jboss/xnio",
+            "jakarta/servlet/api", "jakarta/servlet/jsp/api", "jakarta/servlet/jstl/api", "jakarta/el/api", "jakarta/annotation/api"
+        };
+
+        /// <summary>推測モードのプログラムを作り、JAR のパスを返す。</summary>
+        public static string Estimator(string toolRoot, string workRoot, JavaInfo java)
+        {
+            return Path.Combine(Build(Path.Combine(toolRoot, "src", "java", "JspAuditEstimator.java"), new List<string>(), new string[] { "estimator" }, workRoot, java), "jspaudit-estimator.jar");
+        }
+
+        /// <summary>本物の Jastow と ECJ を呼び出すヘルパーを、その EAP の JAR に対して作り、JAR のあるフォルダーを返す。</summary>
+        public static string Engine(string toolRoot, string workRoot, JavaInfo java, EapInfo eap)
+        {
+            List<string> path = new List<string>();
+            path.Add(eap.BootJar);
+            foreach (string m in Modules)
+            {
+                foreach (string r in eap.Roots())
+                {
+                    string main = Path.Combine(r, m.Replace('/', Path.DirectorySeparatorChar), "main");
+                    if (!File.Exists(Path.Combine(main, "module.xml"))) { continue; }
+                    path.AddRange(Directory.GetFiles(main, "*.jar"));
+                    break;
+                }
+            }
+            return Build(Path.Combine(toolRoot, "src", "java", "JspAuditHelper.java"), path, new string[] { "boot", "launch", "engine" }, workRoot, java);
+        }
+
+        private static string Build(string source, List<string> classPath, string[] parts, string workRoot, JavaInfo java)
+        {
+            byte[] text = File.ReadAllBytes(source);
+            StringBuilder key = new StringBuilder(Archive.BytesSha256(text)).Append('\n').Append(java.Runtime);
+            foreach (string j in classPath) { key.Append('\n').Append(Path.GetFileName(j)).Append(' ').Append(new FileInfo(j).Length); }
+            string parent = Path.Combine(workRoot, "helper");
+            string target = Path.Combine(parent, Archive.BytesSha256(Encoding.UTF8.GetBytes(key.ToString())).Substring(0, 12));
+            if (File.Exists(Path.Combine(target, "ok"))) { return target; }
+
+            string temp = Path.Combine(parent, "t" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(temp, "classes"));
+                File.WriteAllBytes(Path.Combine(temp, Path.GetFileName(source)), text);
+                StringBuilder a = new StringBuilder("--release 17 -encoding UTF-8 -Xlint:none -nowarn -proc:none -g -d classes\n");
+                if (classPath.Count > 0)
+                {
+                    a.Append("-cp \"").Append(string.Join(Path.PathSeparator.ToString(), classPath.ToArray()).Replace('\\', '/')).Append("\"\n");
+                }
+                a.Append(Path.GetFileName(source)).Append('\n');
+                File.WriteAllText(Path.Combine(temp, "args.txt"), a.ToString(), new UTF8Encoding(false));
+                Compile(java, temp);
+                foreach (string p in parts) { Pack(Path.Combine(temp, "classes"), Path.Combine(temp, "jspaudit-" + p + ".jar"), p, parts.Length == 1); }
+                Directory.Delete(Path.Combine(temp, "classes"), true);
+                File.WriteAllText(Path.Combine(temp, "ok"), "");
+                for (int i = 0; ; i++)
+                {
+                    try { Directory.Move(temp, target); return target; }
+                    catch (IOException)
+                    {
+                        if (File.Exists(Path.Combine(target, "ok"))) { return target; }
+                        if (i == 20) { throw; }
+                        Thread.Sleep(500);
+                    }
+                }
+            }
+            finally
+            {
+                try { if (Directory.Exists(temp)) { Directory.Delete(temp, true); } }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        private static void Compile(JavaInfo java, string dir)
+        {
+            using (Process x = new Process())
+            {
+                x.StartInfo = JvmProcess.StartInfo(java.Exe, dir, "-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8 -m jdk.compiler/com.sun.tools.javac.Main @args.txt");
+                StringBuilder b = new StringBuilder();
+                x.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) { lock (b) { b.AppendLine(e.Data); } } };
+                x.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { };
+                x.Start();
+                x.StandardInput.Close();
+                x.BeginErrorReadLine();
+                x.BeginOutputReadLine();
+                if (!x.WaitForExit(180000)) { x.Kill(); throw new InvalidOperationException("javac が 180 秒以内に終わらない"); }
+                x.WaitForExit();
+                if (x.ExitCode == 0) { return; }
+                string m = b.ToString();
+                if (m.IndexOf("jdk.compiler", StringComparison.Ordinal) >= 0 && m.IndexOf("Module", StringComparison.OrdinalIgnoreCase) >= 0 && m.IndexOf(".java:", StringComparison.Ordinal) < 0)
+                {
+                    throw new InvalidOperationException("指定した Java に javac が入っていない（JRE）。JDK を指定する: " + java.Home);
+                }
+                string[] lines = m.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                throw new InvalidOperationException("javac が失敗した（終了コード " + x.ExitCode + "）: " + string.Join(" / ", lines, 0, Math.Min(3, lines.Length)));
+            }
+        }
+
+        /// <summary>ソースは 1 つでも、別々のクラスローダーで読み込めるよう、JAR はクラス名で分ける（build\Build.ps1 と同じ分け方）。</summary>
+        private static void Pack(string classes, string jar, string part, bool all)
+        {
+            using (FileStream f = new FileStream(jar, FileMode.Create, FileAccess.Write))
+            using (ZipArchive z = new ZipArchive(f, ZipArchiveMode.Create))
+            {
+                foreach (string c in Directory.GetFiles(Path.Combine(classes, "jspaudit"), "*.class"))
+                {
+                    string top = Path.GetFileNameWithoutExtension(c).Split('$')[0];
+                    if (!all && part != (top == "Main" ? "boot" : top == "ModuleLauncher" ? "launch" : "engine")) { continue; }
+                    using (Stream o = z.CreateEntry("jspaudit/" + Path.GetFileName(c), CompressionLevel.Fastest).Open())
+                    {
+                        byte[] b = File.ReadAllBytes(c);
+                        o.Write(b, 0, b.Length);
+                    }
+                }
+            }
+        }
+    }
+
+    // ============================================================================================
     // BundledJars: 同梱の JAR を Base64 から復元する
     // ============================================================================================
 
@@ -3226,6 +3953,7 @@ namespace JspAudit
         public string WorkDir;
         public string BootJar;
         public string JobFile;
+        public string MainClass = "jspaudit.Main";
         /// <summary>
         /// 短時間で終わる見込みのとき true。JIT を軽い方（C1）だけにして、起動直後の CPU 消費を抑える。翻訳・コンパイルの結果は変わらない。
         /// 実測: 42 ページで CPU 20 秒 → 8 秒、経過 4.0 秒 → 3.4 秒。600 ページでは逆に経過が 1 割延びるので使わない。
@@ -3275,7 +4003,7 @@ namespace JspAudit
             string boot = Path.Combine(WorkDir, "jspaudit-boot.jar");
             File.Copy(BootJar, boot, true);
             string args = "-Xmx" + HeapMb + "m" + (ShortLived ? " -XX:TieredStopAtLevel=1" : "") + " -XX:-UsePerfData -Djava.awt.headless=true -Dfile.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8"
-                + " -cp jspaudit-boot.jar jspaudit.Main " + Path.GetFileName(JobFile);
+                + " -cp jspaudit-boot.jar " + MainClass + " " + Path.GetFileName(JobFile);
             Command = "\"" + JavaExe + "\" " + args;
             using (StreamWriter log = new StreamWriter(new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)))
             using (ProcessJob job = new ProcessJob())
@@ -3438,7 +4166,7 @@ namespace JspAudit
         public bool Ok;
         public string Error;
         public Dictionary<string, object> Engine;
-        /// <summary>製品の JspDefinition から読んだ既定値。公開版では null。</summary>
+        /// <summary>製品の JspDefinition から読んだ既定値。公開版と推測モードでは null。</summary>
         public Dictionary<string, string> Defaults;
         public string DefaultsSource;
 
@@ -3478,7 +4206,7 @@ namespace JspAudit
                 JvmProcess j = new JvmProcess();
                 j.JavaExe = Lane.JavaExe;
                 j.WorkDir = dir;
-                j.BootJar = Path.Combine(Lane.HelperDir, "jspaudit-boot.jar");
+                LaneRunner.SetProgram(j, Lane);
                 j.JobFile = job;
                 j.HeapMb = 256;
                 j.ShortLived = true;
@@ -3623,8 +4351,9 @@ namespace JspAudit
             lane.Elapsed = DateTime.Now - lane.Started.Value;
         }
 
-        private static string StageOf(Dictionary<string, object> options)
+        private string StageOf(Dictionary<string, object> options)
         {
+            if (lane.Kind == Lane.Estimate) { return "javac の出力を ECJ の並べ方に直した推定"; }
             return Json.Bool(options, "smap") ? "SMAP 付加後の最終 .class" : "ECJ 出力そのまま（SMAP 抑止）";
         }
 
@@ -3685,7 +4414,7 @@ namespace JspAudit
             JvmProcess j2 = new JvmProcess();
             j2.JavaExe = lane.JavaExe;
             j2.WorkDir = dir;
-            j2.BootJar = Path.Combine(lane.HelperDir, "jspaudit-boot.jar");
+            SetProgram(j2, lane);
             j2.JobFile = job;
             j2.HeapMb = run.Options.HeapMb;
             j2.ShortLived = units.Count <= 200;
@@ -3709,8 +4438,23 @@ namespace JspAudit
             return false;
         }
 
+        /// <summary>起動する Java のプログラムを決める。推測モードは、翻訳エンジンを使わない別のプログラムになる。</summary>
+        public static void SetProgram(JvmProcess j, Lane lane)
+        {
+            bool estimate = lane.Kind == Lane.Estimate;
+            j.BootJar = estimate ? lane.EstimatorJar : Path.Combine(lane.HelperDir, "jspaudit-boot.jar");
+            if (estimate) { j.MainClass = "jspaudit.JspAuditEstimator"; }
+        }
+
         public static void WriteCommon(TextWriter w, Lane lane)
         {
+            if (lane.Kind == Lane.Estimate)
+            {
+                Put(w, "estimate", lane.EstimateAs);
+                Put(w, "stubs", lane.EstimateDir);
+                Put(w, "shared", lane.EstimateCache);
+                return;
+            }
             Put(w, "bootJar", lane.BootJar);
             Put(w, "launchJar", Path.Combine(lane.HelperDir, "jspaudit-launch.jar"));
             Put(w, "engineJar", Path.Combine(lane.HelperDir, "jspaudit-engine.jar"));
@@ -3795,7 +4539,7 @@ namespace JspAudit
                 Diagnostic d = Diag(null, "準備");
                 d.Category = Classifier.Dependency;
                 d.Message = "外部モジュールまたは JAR を読み込めない: " + p[0] + (p.Length > 1 ? "（" + p[1] + "）" : "");
-                d.Advice = lane.Kind == Lane.Public ? "公開版には製品モジュールが無い。必要なクラスの JAR を「追加依存」に指定する" : "「追加モジュール」にモジュールの置き場所を指定する";
+                d.Advice = lane.Kind != Lane.Product ? "公開版には製品モジュールが無い。必要なクラスの JAR を「追加依存」に指定する" : "「追加モジュール」にモジュールの置き場所を指定する";
                 run.AddProblem(d);
             }
         }
@@ -3899,10 +4643,12 @@ namespace JspAudit
                 d.JavaLine = Positive(Json.Int(x, "javaLine"));
                 d.JspFile = Json.Str(x, "jsp");
                 d.JspLine = Positive(Json.Int(x, "jspLine"));
-                if (d.JspLine.HasValue) { d.LineBasis = Json.Str(x, "src") == "ecj" ? "Jastow が構文木の行範囲から対応付け" : "Jastow の診断に記載"; }
+                if (d.JspLine.HasValue) { d.LineBasis = lane.Kind == Lane.Estimate ? "推測モードが構文木の行範囲から対応付け" : (Json.Str(x, "src") == "ecj" ? "Jastow が構文木の行範囲から対応付け" : "Jastow の診断に記載"); }
                 string type = Json.Str(x, "type");
                 if (string.IsNullOrEmpty(d.Message) || d.Message == "null") { d.Message = type ?? "メッセージなし"; }
                 Classifier.Apply(d, Json.Str(x, "src"), type);
+                string given = Json.Str(x, "category");
+                if (given != null) { d.Category = given; d.Advice = Classifier.Advice(given); }
                 d.Message = Clean(d.Message);
                 string cycle = run.War.CycleOf(u.Key);
                 if (cycle != null && (type == "java.lang.StackOverflowError" || d.Id == "JBWEB004086"))
@@ -4944,8 +5690,8 @@ namespace JspAudit
         {
             run.OldLane = Pick(Lane.Product, "old");
             run.NewLane = Pick(Lane.Product, "new");
-            run.RefOldLane = Pick(Lane.Public, "old");
-            run.RefNewLane = Pick(Lane.Public, "new");
+            run.RefOldLane = Pick(Lane.Public, "old") ?? Pick(Lane.Estimate, "old");
+            run.RefNewLane = Pick(Lane.Public, "new") ?? Pick(Lane.Estimate, "new");
             FindIncluded();
             foreach (Lane l in run.Lanes) { Complete(l); }
             Lane oldRep = Representative("old");
