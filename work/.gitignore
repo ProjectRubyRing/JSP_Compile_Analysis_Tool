@@ -1,0 +1,10 @@
+build/cache/
+dist/
+tests/results/*.log
+tests/results/*.log.err
+# バイナリは登録しない。Base64 のテキスト（*.b64）にする（build\Build.ps1 -Task Base64）
+*.jar
+*.war
+*.class
+*.xlsx
+*.zip

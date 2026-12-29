@@ -1,0 +1,66 @@
+{
+    "group":  "Passive-NoJdk",
+    "finishedAt":  "2026-12-29 03:50:46",
+    "seconds":  62.3,
+    "passed":  7,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "A-nojdk",
+                      "title":  "JDK がなくても終了せず、棚卸しと Excel 出力ができる",
+                      "result":  "合格",
+                      "expected":  "1/True",
+                      "actual":  "1/True",
+                      "evidence":  "<作業場所>\\Passive-NoJdk\\out-passive\\JspAudit_main_20261229_035044\\JspAudit_main_20261229_035044.xlsx"
+                  },
+                  {
+                      "id":  "A-nojdk-row",
+                      "title":  "原本 bytes を出し、メソッド長は未測定、必要条件を示す",
+                      "result":  "合格",
+                      "expected":  "未測定/True/True",
+                      "actual":  "未測定/True/True",
+                      "evidence":  "メソッド長は未測定。必要条件: JDK 21 の指定と WAR の信頼確認、または既存 class の取込"
+                  },
+                  {
+                      "id":  "A-nojdk-overview",
+                      "title":  "未測定を「問題なし」と表示しない。原本の大きい順は参考と明記",
+                      "result":  "合格",
+                      "expected":  "True/True",
+                      "actual":  "True/True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-nojdk-include",
+                      "title":  "受動走査で取込関係を出す（コメント内は拾わない・推定と明記）",
+                      "result":  "合格",
+                      "expected":  "1//WEB-INF/inc/big.jspf/受動走査（推定）",
+                      "actual":  "1//WEB-INF/inc/big.jspf/受動走査（推定）",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-nojdk-bom",
+                      "title":  "BOM と pageEncoding を記録",
+                      "result":  "合格",
+                      "expected":  "UTF-8/UTF-8",
+                      "actual":  "UTF-8/UTF-8",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-nojdk-bytes",
+                      "title":  "原本 bytes は ZipArchiveEntry.Length と全件一致",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-untrusted",
+                      "title":  "信頼の確認がなければ、JDK があってもコンパイルしない",
+                      "result":  "合格",
+                      "expected":  "0/False",
+                      "actual":  "0/False",
+                      "evidence":  "<作業場所>\\Passive-NoJdk\\out-passive\\JspAudit_main_20261229_035030\\data\\result.json"
+                  }
+              ]
+}

@@ -1,0 +1,114 @@
+{
+    "group":  "Product-Both",
+    "finishedAt":  "2026-12-28 23:50:34",
+    "seconds":  32,
+    "passed":  13,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "B-both-status",
+                      "title":  "両方の製品で最後まで実行",
+                      "result":  "合格",
+                      "expected":  "完了/完了",
+                      "actual":  "完了/完了",
+                      "evidence":  "<作業場所>\\Product-Both\\out-Both\\JspAudit_main_20261228_235010\\data\\result.json"
+                  },
+                  {
+                      "id":  "B-jars-old",
+                      "title":  "翻訳器・ECJ・JSTL・JBoss Modules を指定した EAP_HOME からだけ読み込む（old）",
+                      "result":  "合格",
+                      "expected":  "5/0",
+                      "actual":  "5/0",
+                      "evidence":  "<EAP 8.1.0>\\modules\\system\\layers\\base\\io\\undertow\\jsp\\main\\jastow-2.2.8.Final-redhat-00001.jar ; <EAP 8.1.0>\\modules\\system\\layers\\base\\io\\undertow\\jsp\\main\\jastow-2.2.8.Final-redhat-00001.jar ; <EAP 8.1.0>\\modules\\system\\layers\\base\\org\\eclipse\\jdt\\ecj\\main\\ecj-3.33.0.redhat-00001.jar ; <EAP 8.1.0>\\modules\\system\\layers\\base\\jakarta\\servlet\\jstl\\api\\main\\jakarta.servlet.jsp.jstl-3.0.2.redhat-00001.jar ; <EAP 8.1.0>\\jboss-modules.jar"
+                  },
+                  {
+                      "id":  "B-jastow-old",
+                      "title":  "読み込んだ Jastow の版（old）",
+                      "result":  "合格",
+                      "expected":  "2.2.8.Final-redhat-00001",
+                      "actual":  "2.2.8.Final-redhat-00001",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "B-defaults-old",
+                      "title":  "製品既定値はその製品の JspDefinition から読む",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "B-jars-new",
+                      "title":  "翻訳器・ECJ・JSTL・JBoss Modules を指定した EAP_HOME からだけ読み込む（new）",
+                      "result":  "合格",
+                      "expected":  "5/0",
+                      "actual":  "5/0",
+                      "evidence":  "<EAP 8.1.9>\\modules\\system\\layers\\base\\io\\undertow\\jsp\\main\\jastow-2.2.9.SP1-redhat-00001.jar ; <EAP 8.1.9>\\modules\\system\\layers\\base\\io\\undertow\\jsp\\main\\jastow-2.2.9.SP1-redhat-00001.jar ; <EAP 8.1.9>\\modules\\system\\layers\\base\\org\\eclipse\\jdt\\ecj\\main\\ecj-3.33.0.redhat-00001.jar ; <EAP 8.1.9>\\modules\\system\\layers\\base\\jakarta\\servlet\\jstl\\api\\main\\jakarta.servlet.jsp.jstl-3.0.2.redhat-00001.jar ; <EAP 8.1.9>\\jboss-modules.jar"
+                  },
+                  {
+                      "id":  "B-jastow-new",
+                      "title":  "読み込んだ Jastow の版（new）",
+                      "result":  "合格",
+                      "expected":  "2.2.9.SP1-redhat-00001",
+                      "actual":  "2.2.9.SP1-redhat-00001",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "B-defaults-new",
+                      "title":  "製品既定値はその製品の JspDefinition から読む",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "E-product-newly",
+                      "title":  "実製品で「8.1.0 で成功 → 8.1.9 でメソッド長超過」",
+                      "result":  "合格",
+                      "expected":  "1/61951/上限超過・コンパイル失敗/差は空欄",
+                      "actual":  "1/61951/上限超過・コンパイル失敗/差は空欄",
+                      "evidence":  "旧版は成功（最大 61,951、残り 3,584）、新版は _jspService(HttpServletRequest, HttpServletResponse)（BytecodeExceeds64KLimit） が上限超過"
+                  },
+                  {
+                      "id":  "E-product-danger",
+                      "title":  "実製品で「通常 → 危険」。差は 8.1.9 − 8.1.0",
+                      "result":  "合格",
+                      "expected":  "3/22032",
+                      "actual":  "3/22032",
+                      "evidence":  "旧版は通常、新版は危険（残り 2,084、旧版との差 +22,032）"
+                  },
+                  {
+                      "id":  "B-public-equals-product",
+                      "title":  "公開版の対応構成は、同じ版の製品と class が SHA-256 まで一致（全対象）",
+                      "result":  "合格",
+                      "expected":  "102/0",
+                      "actual":  "102/0",
+                      "evidence":  "<作業場所>\\Product-Both\\out-Both\\JspAudit_main_20261228_235010\\data\\result.json"
+                  },
+                  {
+                      "id":  "B-sign",
+                      "title":  "全行の差分の符号と値を再計算して一致",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-02-diff",
+                      "title":  "02 の差分（50 行）が元データと一致し、測れない行は空欄",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  "<作業場所>\\Product-Both\\out-Both\\JspAudit_main_20261228_235010\\JspAudit_main_20261228_235010.xlsx"
+                  },
+                  {
+                      "id":  "G-02-order",
+                      "title":  "02 の並び順",
+                      "result":  "合格",
+                      "expected":  "旧成功→新メソッド長超過,その他のメソッド長超過,新版で危険域に移行,危険・警告・注意,その他,要確認",
+                      "actual":  "旧成功→新メソッド長超過,その他のメソッド長超過,新版で危険域に移行,危険・警告・注意,その他,要確認",
+                      "evidence":  "<作業場所>\\Product-Both\\out-Both\\JspAudit_main_20261228_235010\\JspAudit_main_20261228_235010.xlsx"
+                  }
+              ]
+}

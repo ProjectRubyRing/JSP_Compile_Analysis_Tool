@@ -21,6 +21,18 @@ def with_manifest(data, changes):
             z.writestr(i, b)
     return out.getvalue()
 
+def jastow(data, old, new):
+    """Jastow が自分の版として返す文字列（Version.class の定数）も、代用品の版に合わせる"""
+    src = zipfile.ZipFile(io.BytesIO(data)); out = io.BytesIO(); n = 0
+    a = b'\x01' + len(old).to_bytes(2, 'big') + old.encode(); b = b'\x01' + len(new).to_bytes(2, 'big') + new.encode()
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        for i in src.infolist():
+            t = src.read(i)
+            if i.filename.endswith('Version.class') and a in t: t = t.replace(a, b); n += 1
+            z.writestr(i, t)
+    assert n == 1, n
+    return with_manifest(out.getvalue(), {'Implementation-Version': new})
+
 def load_dist(path):
     z = zipfile.ZipFile(path); d = {}
     for i in z.infolist():
@@ -47,10 +59,10 @@ def make(dist, pub, side):
     ecj = with_manifest(f(c, 'org/eclipse/jdt/ecj', 'ecj-3.33.0'), {'Implementation-Version': '3.33.0.redhat-00001'})
     swap('org/eclipse/jdt/ecj', 'ecj', 'org.eclipse.jdt', 'ecj', ecj, '3.33.0.redhat-00001')
     if side == 'old':
-        swap('io/undertow/jsp', 'jastow', 'io.undertow.jastow', 'jastow', with_manifest(f(p, 'io/undertow/jsp', 'jastow-2.2.8.Final'), {'Implementation-Version': '2.2.8.Final-redhat-00001'}), '2.2.8.Final-redhat-00001')
+        swap('io/undertow/jsp', 'jastow', 'io.undertow.jastow', 'jastow', jastow(f(p, 'io/undertow/jsp', 'jastow-2.2.8.Final'), '2.2.8.Final', '2.2.8.Final-redhat-00001'), '2.2.8.Final-redhat-00001')
         label, ch = '8.1.0.GA', '1.0.0.GA-redhat-00012'; text = '8.1'
     else:
-        swap('io/undertow/jsp', 'jastow', 'io.undertow.jastow', 'jastow', with_manifest(f(p, 'io/undertow/jsp', 'jastow-2.2.10.Final'), {'Implementation-Version': '2.2.9.SP1-redhat-00001'}), '2.2.9.SP1-redhat-00001')
+        swap('io/undertow/jsp', 'jastow', 'io.undertow.jastow', 'jastow', jastow(f(p, 'io/undertow/jsp', 'jastow-2.2.10.Final'), '2.2.10.Final', '2.2.9.SP1-redhat-00001'), '2.2.9.SP1-redhat-00001')
         for m, a, g, v in (('io/undertow/core', 'undertow-core', 'io.undertow', '2.3.26.Final'), ('io/undertow/servlet', 'undertow-servlet', 'io.undertow', '2.3.26.Final'),
                            ('jakarta/el/api', 'jboss-el-api_5.0_spec', 'org.jboss.spec.jakarta.el', '4.0.2.Final'), ('org/jboss/logging', 'jboss-logging', 'org.jboss.logging', '3.6.3.Final')):
             swap(m, a, g, a, f(p, m, a + '-' + v), v)

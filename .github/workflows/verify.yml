@@ -3,6 +3,23 @@ on: { push: { branches: [ 'tmp/verify' ] } }
 permissions: { contents: read }
 env: { PYTHONUTF8: '1' }
 jobs:
+  helper:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: ci, fetch-depth: 0 }
+      - shell: pwsh
+        run: |
+          & "$env:JAVA_HOME_21_X64\bin\java.exe" -version
+          git -C ci worktree add --detach D:\v\base (git -C ci rev-list --all | Where-Object { $_ -like 'e9a5ae7*' })
+          powershell.exe -NoProfile -File D:\v\base\build\Build-Engine.ps1 -JdkHome $env:JAVA_HOME_21_X64
+          git -C D:\v\base status --short; git -C D:\v\base diff --stat
+          if (Test-Path ci\work\build\Build.ps1) {
+            powershell.exe -NoProfile -File ci\work\build\Build.ps1 -Task Engine -JdkHome $env:JAVA_HOME_21_X64
+            git -C ci status --short; git -C ci diff --stat
+            python ci\ci\emit.py tar ci\work\engine\helper ci\work\engine\jars.sha256 ci\work\engine\public\catalog.json ci\work\engine\licenses
+          }
+          exit 0
   run:
     runs-on: windows-2022
     timeout-minutes: 40
@@ -16,42 +33,36 @@ jobs:
       - name: prepare
         shell: pwsh
         run: |
-          $env:JAVA_HOME_21_X64
           git -C ci worktree add --detach D:\v\base (git -C ci rev-list --all | Where-Object { $_ -like 'e9a5ae7*' })
+          if (Test-Path ci\work) { Copy-Item ci\work D:\v\work -Recurse }
           curl.exe -sSfL -o D:\v\dist.zip https://repo1.maven.org/maven2/org/wildfly/wildfly-ee-dist/35.0.1.Final/wildfly-ee-dist-35.0.1.Final.zip
           python ci\ci\stand_in.py D:\v\dist.zip D:\v\base\engine\public D:\v\eap
           # 試験が起動する子プロセスを、日本語版 Windows と同じ文字コード（932）のコンソールで動かす。試験の判定は変えない
-          foreach ($f in Get-ChildItem D:\v\base\tests -Recurse -Include *.ps1, *.psm1) { $t = [IO.File]::ReadAllText($f.FullName); $u = $t -replace 'CreateNoWindow = (\$?)true', 'CreateNoWindow = $1false'; if ($u -cne $t) { [IO.File]::WriteAllText($f.FullName, $u, [Text.UTF8Encoding]::new($true)); "patched $($f.Name)" } }
+          foreach ($v in 'base', 'work') { if (Test-Path D:\v\$v) { foreach ($f in Get-ChildItem D:\v\$v\tests -Recurse -Include *.ps1, *.psm1) { $t = [IO.File]::ReadAllText($f.FullName); $u = $t -replace 'CreateNoWindow = (\$?)true', 'CreateNoWindow = $1false'; if ($u -cne $t) { [IO.File]::WriteAllText($f.FullName, $u, [Text.UTF8Encoding]::new($true)); "patched $v $($f.Name)" } } } }
           Set-Culture ja-JP
-          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' | Select-Object Release, Version | Format-List
-      - name: tests
-        if: matrix.what != 'capture' && matrix.what != 'gui'
+      - name: run
         shell: pwsh
         run: |
           chcp 932 | Out-Null
-          powershell.exe -NoProfile -Command "& 'D:\v\base\tests\Run-Tests.ps1' -JdkHome '$env:JAVA_HOME_21_X64' -OldHome D:\v\eap\eap-8.1.0 -NewHome D:\v\eap\eap-8.1.9 -WorkRoot D:\v\tw -ResultDir D:\v\res-base -Group ${{ matrix.what }}" *> D:\v\tests-base.log
-          "exit=$LASTEXITCODE"
-          python ci\ci\emit.py cases D:\v\res-base
-          python ci\ci\emit.py tar D:\v\res-base D:\v\tests-base.log
-          exit 0
-      - name: capture
-        if: matrix.what == 'capture'
-        shell: pwsh
-        run: |
-          chcp 932 | Out-Null
-          powershell.exe -NoProfile -File D:\v\base\tests\New-TestWar.ps1 -OutDir D:\v\wars
-          powershell.exe -NoProfile -File ci\ci\capture.ps1 -Tool D:\v\base -Out D:\v\cap-base -Jdk $env:JAVA_HOME_21_X64 -OldHome D:\v\eap\eap-8.1.0 -NewHome D:\v\eap\eap-8.1.9 -Wars D:\v\wars
-          Remove-Item D:\v\cap-base\work -Recurse -Force
-          python ci\ci\emit.py tar D:\v\cap-base
-          exit 0
-      - name: gui
-        if: matrix.what == 'gui'
-        shell: pwsh
-        run: |
-          chcp 932 | Out-Null
-          New-Item -ItemType Directory D:\v\gw, D:\v\res-base | Out-Null
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\base\tests\Test-Gui.ps1 -JdkHome $env:JAVA_HOME_21_X64 -WorkRoot D:\v\gw -ResultDir D:\v\res-base -NoExcel *> D:\v\res-base\gui.log
-          "exit=$LASTEXITCODE"
-          python ci\ci\emit.py cases D:\v\res-base
-          python ci\ci\emit.py tar D:\v\res-base D:\v\gw\shots
+          $jdk = $env:JAVA_HOME_21_X64; $emit = @()
+          if ('${{ matrix.what }}' -eq 'capture') { powershell.exe -NoProfile -File D:\v\base\tests\New-TestWar.ps1 -OutDir D:\v\wars }
+          foreach ($v in 'base', 'work') {
+            if (-not (Test-Path D:\v\$v)) { continue }
+            "== $v"
+            if ('${{ matrix.what }}' -eq 'capture') {
+              powershell.exe -NoProfile -File ci\ci\capture.ps1 -Tool D:\v\$v -Out D:\v\cap-$v -Jdk $jdk -OldHome D:\v\eap\eap-8.1.0 -NewHome D:\v\eap\eap-8.1.9 -Wars D:\v\wars
+              Remove-Item D:\v\cap-$v\work -Recurse -Force
+              $emit += "D:\v\cap-$v"
+            } elseif ('${{ matrix.what }}' -eq 'gui') {
+              New-Item -ItemType Directory D:\v\gw-$v, D:\v\res-$v | Out-Null
+              powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\$v\tests\Test-Gui.ps1 -JdkHome $jdk -WorkRoot D:\v\gw-$v -ResultDir D:\v\res-$v -NoExcel *> D:\v\res-$v\gui.log
+              Move-Item D:\v\gw-$v\shots D:\v\shots-$v
+              $emit += "D:\v\res-$v", "D:\v\shots-$v"
+            } else {
+              powershell.exe -NoProfile -Command "& 'D:\v\$v\tests\Run-Tests.ps1' -JdkHome '$jdk' -OldHome D:\v\eap\eap-8.1.0 -NewHome D:\v\eap\eap-8.1.9 -WorkRoot D:\v\tw -ResultDir D:\v\res-$v -Group ${{ matrix.what }}" *> D:\v\tests-$v.log
+              $emit += "D:\v\res-$v", "D:\v\tests-$v.log"
+            }
+            if (Test-Path D:\v\res-$v) { python ci\ci\emit.py cases D:\v\res-$v }
+          }
+          python ci\ci\emit.py tar @emit
           exit 0

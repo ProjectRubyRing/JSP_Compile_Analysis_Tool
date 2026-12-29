@@ -1,0 +1,82 @@
+{
+    "group":  "Bat",
+    "finishedAt":  "2026-12-29 03:51:36",
+    "seconds":  101.2,
+    "passed":  9,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "G-bat-path",
+                      "title":  "日本語・空白・括弧・\u0026・% を含む場所の BAT から、実コンパイルして Excel を出力する",
+                      "result":  "合格",
+                      "expected":  "0/True",
+                      "actual":  "0/True",
+                      "evidence":  "<作業場所>\\Bat\\試験 用 (A\u0026B) 100%\\出力 (結果\u0026記録)\\JspAudit_container_20261229_035016\\JspAudit_container_20261229_035016.xlsx"
+                  },
+                  {
+                      "id":  "G-bat-exit",
+                      "title":  "BAT が PowerShell 側の終了コード（4: 指定の誤り）を返す",
+                      "result":  "合格",
+                      "expected":  "4",
+                      "actual":  "4",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-jar-broken",
+                      "title":  "同梱の JAR のテキストが途中で切れているとき、使わずに理由と対処を示し、棚卸しだけの報告書を出して 1 を返す",
+                      "result":  "合格",
+                      "expected":  "1/True/True",
+                      "actual":  "1/True/True",
+                      "evidence":  "復元できない: Base64 として読めない（ファイルが壊れている）: <作業場所>\\Bat\\試験 用 (A\u0026B) 100%\\engine\\helper\\jspaudit-boot.jar.b64"
+                  },
+                  {
+                      "id":  "G-policy-ask",
+                      "title":  "実行ポリシーが Restricted（Windows の初期状態）のとき、日本語で説明して確認する。N なら何もしない",
+                      "result":  "合格",
+                      "expected":  "True/False/5",
+                      "actual":  "True/False/5",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-policy-args",
+                      "title":  "同じ状態で引数付きのときは、確認せずに対処を示し、測定結果の 1 と紛れない終了コード 5 を返す",
+                      "result":  "合格",
+                      "expected":  "True/5",
+                      "actual":  "True/5",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-policy-signed",
+                      "title":  "署名を必須とするポリシー（AllSigned）のとき、組織への依頼を案内する",
+                      "result":  "合格",
+                      "expected":  "True/5",
+                      "actual":  "True/5",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-motw-help",
+                      "title":  "インターネットから入手した印（Zone.Identifier）が残っているとき、ブロック解除の手順を示す",
+                      "result":  "合格",
+                      "expected":  "True/5",
+                      "actual":  "True/5",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-bat-alone",
+                      "title":  "ZIP を展開せずに実行したとき、展開を促して 4 を返す",
+                      "result":  "合格",
+                      "expected":  "True/4",
+                      "actual":  "True/4",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-incomplete",
+                      "title":  "ファイルが欠けているとき、画面を開かず理由を示して 4 を返す",
+                      "result":  "合格",
+                      "expected":  "True/4",
+                      "actual":  "True/4",
+                      "evidence":  ""
+                  }
+              ]
+}

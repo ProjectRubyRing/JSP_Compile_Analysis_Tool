@@ -1,0 +1,42 @@
+{
+    "group":  "Trap-Stuck",
+    "finishedAt":  "2026-12-29 03:50:44",
+    "seconds":  60.8,
+    "passed":  4,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "F-hang-refOld",
+                      "title":  "タイムアウト: 該当の 1 件だけを失敗にし、残り 6 件は測定する",
+                      "result":  "合格",
+                      "expected":  "その他の失敗/True/6",
+                      "actual":  "その他の失敗/True/6",
+                      "evidence":  "コンパイルが 10 秒以内に終わらないため打ち切った"
+                  },
+                  {
+                      "id":  "F-hang-refNew",
+                      "title":  "タイムアウト: 該当の 1 件だけを失敗にし、残り 6 件は測定する",
+                      "result":  "合格",
+                      "expected":  "その他の失敗/True/6",
+                      "actual":  "その他の失敗/True/6",
+                      "evidence":  "コンパイルが 10 秒以内に終わらないため打ち切った"
+                  },
+                  {
+                      "id":  "F-halt-refOld",
+                      "title":  "JVM の強制終了: 該当の 1 件だけを失敗にし、残り 6 件は測定する",
+                      "result":  "合格",
+                      "expected":  "その他の失敗/True/6",
+                      "actual":  "その他の失敗/True/6",
+                      "evidence":  "JVM が異常終了した（終了コード 77）"
+                  },
+                  {
+                      "id":  "F-halt-refNew",
+                      "title":  "JVM の強制終了: 該当の 1 件だけを失敗にし、残り 6 件は測定する",
+                      "result":  "合格",
+                      "expected":  "その他の失敗/True/6",
+                      "actual":  "その他の失敗/True/6",
+                      "evidence":  "JVM が異常終了した（終了コード 77）"
+                  }
+              ]
+}

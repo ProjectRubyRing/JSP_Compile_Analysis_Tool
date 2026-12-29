@@ -1,0 +1,66 @@
+{
+    "group":  "Product-Single",
+    "finishedAt":  "2026-12-28 23:47:23",
+    "seconds":  57.6,
+    "passed":  7,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "B-old-only",
+                      "title":  "8.1.0 だけ: 旧版を実測し、新版は製品未指定。公開版を別枠で併走",
+                      "result":  "合格",
+                      "expected":  "完了/製品未指定/完了/完了",
+                      "actual":  "完了/製品未指定/完了/完了",
+                      "evidence":  "<作業場所>\\Product-Single\\out-Single\\JspAudit_steps_20261228_234700\\data\\result.json"
+                  },
+                  {
+                      "id":  "B-old-only-blank",
+                      "title":  "欠けている製品の列を参考値で埋めない",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "B-old-only-rank",
+                      "title":  "片側だけでも順位付けする",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "E-steps-old",
+                      "title":  "8.1.0 で段階を上げると 95% 以上の成功例と超過の両方が出て、偽の値は出ない",
+                      "result":  "合格",
+                      "expected":  "True/True/True",
+                      "actual":  "True/True/True",
+                      "evidence":  "最大の成功 65503"
+                  },
+                  {
+                      "id":  "E-after-old",
+                      "title":  "超過したページの後も処理が続く",
+                      "result":  "合格",
+                      "expected":  "完全測定",
+                      "actual":  "完全測定",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "E-steps-new",
+                      "title":  "8.1.9 でも、95% 以上の成功例と実際の超過の両方が出る。超過に数値は出ず、後のページも続く",
+                      "result":  "合格",
+                      "expected":  "True/True/0/完全測定",
+                      "actual":  "True/True/0/完全測定",
+                      "evidence":  "最大の成功 65503、超過 9 件"
+                  },
+                  {
+                      "id":  "B-new-only",
+                      "title":  "8.1.9 だけ・方式「製品」: 公開版は実行しない",
+                      "result":  "合格",
+                      "expected":  "製品未指定/完了/未実行/未実行",
+                      "actual":  "製品未指定/完了/未実行/未実行",
+                      "evidence":  "<作業場所>\\Product-Single\\out-Single\\JspAudit_steps_20261228_234654\\data\\result.json"
+                  }
+              ]
+}
