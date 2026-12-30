@@ -6526,7 +6526,13 @@ namespace JspAudit
         private static void RunAll(int count, int parallel, Action<int> body)
         {
             int next = -1;
-            ThreadStart loop = delegate { for (int i; (i = Interlocked.Increment(ref next)) < count; ) { body(i); } };
+            Exception error = null;
+            ThreadStart loop = delegate
+            {
+                // 別スレッドの例外を放置すると、画面ごと終了する。残りの仕事を始めずに、呼び出し元へ渡す
+                try { for (int i; error == null && (i = Interlocked.Increment(ref next)) < count; ) { body(i); } }
+                catch (Exception e) { Interlocked.CompareExchange(ref error, e, null); }
+            };
             List<Thread> threads = new List<Thread>();
             for (int i = 1; i < Math.Min(count, parallel); i++)
             {
@@ -6537,6 +6543,8 @@ namespace JspAudit
             }
             loop();
             foreach (Thread t in threads) { t.Join(); }
+            if (error is OperationCanceledException) { throw new OperationCanceledException(error.Message, error); }
+            if (error != null) { throw new InvalidOperationException(error.GetType().Name + ": " + error.Message, error); }
         }
 
         private void CompileLane(Lane l)
