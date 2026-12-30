@@ -3,20 +3,24 @@ on: { push: { branches: [ 'tmp/verify' ] } }
 permissions: { contents: read }
 env: { PYTHONUTF8: '1' }
 jobs:
-  sample:
+  dist:
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with: { path: work }
+        with: { path: work, ref: feature/settings-report-clarity }
+      - uses: actions/checkout@v4
+        with: { path: ci }
       - name: run
         shell: pwsh
         run: |
+          foreach ($f in Get-ChildItem work\tests -Recurse -Include *.ps1, *.psm1) { $t = [IO.File]::ReadAllText($f.FullName); $u = $t -replace 'CreateNoWindow = (\$?)true', 'CreateNoWindow = $1false'; if ($u -cne $t) { [IO.File]::WriteAllText($f.FullName, $u, [Text.UTF8Encoding]::new($true)) } }
           Copy-Item work D:\v\work -Recurse -Force
           Set-Culture ja-JP; chcp 932 | Out-Null
-          powershell.exe -NoProfile -File D:\v\work\tests\Build-Fixtures.ps1 -JdkHome $env:JAVA_HOME_21_X64 *> D:\v\fix.log
-          powershell.exe -NoProfile -File D:\v\work\tests\New-TestWar.ps1 -OutDir D:\v\wars *>> D:\v\fix.log
-          python work\ci\cases.py D:\v\wars
-          powershell.exe -NoProfile -File work\ci\time.ps1 -Mode Zip -Jdk $env:JAVA_HOME_21_X64
-          python work\ci\emit.py tar D:\v\out
+          New-Item -ItemType Directory D:\v\tw, D:\v\res | Out-Null
+          powershell.exe -NoProfile -File D:\v\work\build\Build.ps1 -Task DistZip *> D:\v\tests.log
+          "BUILD exit $LASTEXITCODE"
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& 'D:\v\work\tests\Run-Tests.ps1' -JdkHome '$env:JAVA_HOME_21_X64' -WorkRoot D:\v\tw -ResultDir D:\v\res -Group Zip" *>> D:\v\tests.log
+          python ci\ci\emit.py cases D:\v\res
+          python ci\ci\emit.py tar D:\v\res D:\v\tests.log
           exit 0
