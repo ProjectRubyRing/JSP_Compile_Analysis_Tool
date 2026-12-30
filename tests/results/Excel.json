@@ -1,0 +1,90 @@
+{
+    "group":  "Excel",
+    "finishedAt":  "2026-12-30 03:51:15",
+    "seconds":  164.2,
+    "passed":  5,
+    "failed":  0,
+    "skipped":  5,
+    "cases":  [
+                  {
+                      "id":  "G-mono-Estimate",
+                      "title":  "配色が白・黒・グレーだけで、マクロも外部リンクもない: Estimate",
+                      "result":  "合格",
+                      "expected":  "/0",
+                      "actual":  "/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-excel-Estimate",
+                      "title":  "Excel で開く: Estimate",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-mono-Zip",
+                      "title":  "配色が白・黒・グレーだけで、マクロも外部リンクもない: Zip",
+                      "result":  "合格",
+                      "expected":  "/0",
+                      "actual":  "/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-excel-Zip",
+                      "title":  "Excel で開く: Zip",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-mono-コンパイルなし（棚卸しのみ）",
+                      "title":  "配色が白・黒・グレーだけで、マクロも外部リンクもない: コンパイルなし（棚卸しのみ）",
+                      "result":  "合格",
+                      "expected":  "/0",
+                      "actual":  "/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-excel-コンパイルなし（棚卸しのみ）",
+                      "title":  "Excel で開く: コンパイルなし（棚卸しのみ）",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-mono-壊れた WAR",
+                      "title":  "配色が白・黒・グレーだけで、マクロも外部リンクもない: 壊れた WAR",
+                      "result":  "合格",
+                      "expected":  "/0",
+                      "actual":  "/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-excel-壊れた WAR",
+                      "title":  "Excel で開く: 壊れた WAR",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-mono-JSP がない WAR",
+                      "title":  "配色が白・黒・グレーだけで、マクロも外部リンクもない: JSP がない WAR",
+                      "result":  "合格",
+                      "expected":  "/0",
+                      "actual":  "/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "G-excel-JSP がない WAR",
+                      "title":  "Excel で開く: JSP がない WAR",
+                      "result":  "未実施",
+                      "expected":  "",
+                      "actual":  "Excel を起動できませんでした（0x80080005）。 Excel を使用できる環境で tests\\Run-Tests.ps1 -Group Excel を実行してください。",
+                      "evidence":  ""
+                  }
+              ]
+}

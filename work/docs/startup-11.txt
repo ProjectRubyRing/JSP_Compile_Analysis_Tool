@@ -1,5 +1,0 @@
-この PC では、PowerShell スクリプトの実行が無効になっています（Windows の初期状態です）。
-コマンドラインで使うときは、powershell.exe に -ExecutionPolicy RemoteSigned を付けて
-JspAudit.ps1 を直接実行してください。その回だけ許可され、PC の設定は変わりません。
-
-  powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File JspAudit.ps1 -Cli -War <WAR> ...

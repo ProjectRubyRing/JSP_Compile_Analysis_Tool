@@ -1,0 +1,154 @@
+{
+    "group":  "Passive-Input",
+    "finishedAt":  "2026-12-30 03:45:15",
+    "seconds":  39.6,
+    "passed":  18,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "F-broken",
+                      "title":  "壊れた WAR: 理由を示して終了コード 2、報告書は残す",
+                      "result":  "合格",
+                      "expected":  "2/True/True",
+                      "actual":  "2/True/True",
+                      "evidence":  "ZIP の終端レコードが見つからない（WAR が壊れているか、ZIP 形式ではない）"
+                  },
+                  {
+                      "id":  "F-broken-summary",
+                      "title":  "WAR の破損を対象なしと誤って案内しない",
+                      "result":  "合格",
+                      "expected":  "True/False",
+                      "actual":  "True/False",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-ear",
+                      "title":  "EAR を選んだ場合は、中の WAR を指定するよう案内する",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-empty",
+                      "title":  "JSP がない WAR: その旨を示して正常に終える",
+                      "result":  "合格",
+                      "expected":  "0/翻訳対象の JSP が WAR 内にない",
+                      "actual":  "0/翻訳対象の JSP が WAR 内にない",
+                      "evidence":  "<作業場所>\\Passive-Input\\out-passive\\JspAudit_empty_20261230_034454\\JspAudit_empty_20261230_034454.xlsx"
+                  },
+                  {
+                      "id":  "F-empty-summary",
+                      "title":  "JSP がない場合に全件測定したかのような案内を出さない",
+                      "result":  "合格",
+                      "expected":  "True/False",
+                      "actual":  "True/False",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "C-container",
+                      "title":  "jboss-web.xml が指定する servlet-container の JSP 設定を使う（既定のものを使わない）",
+                      "result":  "合格",
+                      "expected":  "false/True/10",
+                      "actual":  "false/True/10",
+                      "evidence":  "設定ファイル（two-containers.xml、servlet-container special）"
+                  },
+                  {
+                      "id":  "C-container-note",
+                      "title":  "設定ファイルがない側には、反映できていないことを警告する",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "C-jspfile-both",
+                      "title":  "*.jsp と jsp-file の両方から届くページは通常の設定で測り、もう一方の経路を注記する",
+                      "result":  "合格",
+                      "expected":  "True/True",
+                      "actual":  "True/True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-paths",
+                      "title":  "危険なパス 4 種を拒否し、理由を残す",
+                      "result":  "合格",
+                      "expected":  "True/True/True/True",
+                      "actual":  "True/True/True/True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-escape",
+                      "title":  "展開先の外へ何も書き出さない",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-dup",
+                      "title":  "同じパスの重複は先のものを採用し、記録する",
+                      "result":  "合格",
+                      "expected":  "完全測定/True",
+                      "actual":  "完全測定/True",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-/con.jsp",
+                      "title":  "Windows で扱いにくい名前でも測定できる: /con.jsp",
+                      "result":  "合格",
+                      "expected":  "完全測定",
+                      "actual":  "完全測定",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-/dir/Case.jsp",
+                      "title":  "Windows で扱いにくい名前でも測定できる: /dir/Case.jsp",
+                      "result":  "合格",
+                      "expected":  "完全測定",
+                      "actual":  "完全測定",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-/dir/case.jsp",
+                      "title":  "Windows で扱いにくい名前でも測定できる: /dir/case.jsp",
+                      "result":  "合格",
+                      "expected":  "完全測定",
+                      "actual":  "完全測定",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-/tail./x.jsp",
+                      "title":  "Windows で扱いにくい名前でも測定できる: /tail./x.jsp",
+                      "result":  "合格",
+                      "expected":  "完全測定",
+                      "actual":  "完全測定",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-/long/dddddddd",
+                      "title":  "Windows で扱いにくい名前でも測定できる: /long/dddddddddddddddddd",
+                      "result":  "合格",
+                      "expected":  "完全測定",
+                      "actual":  "完全測定",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-xxe",
+                      "title":  "外部実体の中身を取り込まない",
+                      "result":  "合格",
+                      "expected":  "False",
+                      "actual":  "False",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-hostile-jar",
+                      "title":  "壊れた JAR を記録し、処理は続ける",
+                      "result":  "合格",
+                      "expected":  "True",
+                      "actual":  "True",
+                      "evidence":  ""
+                  }
+              ]
+}

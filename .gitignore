@@ -1,0 +1,10 @@
+build/cache/
+dist/
+tests/results/*.log
+tests/results/*.log.err
+# バイナリと試験用の生成物は登録しない。
+*.jar
+*.war
+*.class
+*.xlsx
+*.zip

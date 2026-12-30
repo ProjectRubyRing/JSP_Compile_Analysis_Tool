@@ -1,0 +1,42 @@
+{
+    "group":  "Trap-Cancel",
+    "finishedAt":  "2026-12-30 03:46:52",
+    "seconds":  29.1,
+    "passed":  4,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "F-cancel",
+                      "title":  "中止: 途中結果を残し、未処理数を明示して Excel も出力",
+                      "result":  "合格",
+                      "expected":  "True/中止/True/True/29",
+                      "actual":  "True/中止/True/True/29",
+                      "evidence":  "利用者が中止した。未処理 25 件（処理済み 4、未処理 25）"
+                  },
+                  {
+                      "id":  "F-cancel-process",
+                      "title":  "中止すると、この実行で起動した JVM が終了する",
+                      "result":  "合格",
+                      "expected":  "1/0",
+                      "actual":  "1/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-cancel-exit",
+                      "title":  "中止の終了コードは 3",
+                      "result":  "合格",
+                      "expected":  "3",
+                      "actual":  "3",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "F-restart",
+                      "title":  "中止後に同じ指定で再実行すると、最後まで完了する",
+                      "result":  "合格",
+                      "expected":  "完了/完了",
+                      "actual":  "完了/完了",
+                      "evidence":  "<作業場所>\\Trap-Cancel\\out-trap\\JspAudit_steps_20261230_034638\\data\\result.json"
+                  }
+              ]
+}

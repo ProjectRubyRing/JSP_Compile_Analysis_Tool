@@ -1,0 +1,74 @@
+{
+    "group":  "Zip",
+    "finishedAt":  "2026-12-30 03:44:07",
+    "seconds":  16.5,
+    "passed":  8,
+    "failed":  0,
+    "skipped":  0,
+    "cases":  [
+                  {
+                      "id":  "A-zip-extract",
+                      "title":  "日本語・空白・括弧・\u0026 を含む場所へ全ファイルを展開でき、SHA-256 が一覧と一致する",
+                      "result":  "合格",
+                      "expected":  "48/0",
+                      "actual":  "48/0",
+                      "evidence":  "<作業場所>\\Zip\\配布 確認 (A\u0026B) afefdd\\JspAudit_v1.0.0"
+                  },
+                  {
+                      "id":  "A-zip-text",
+                      "title":  "配布ファイルはすべてテキスト",
+                      "result":  "合格",
+                      "expected":  "0",
+                      "actual":  "0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-zip-clean",
+                      "title":  "JAR・取得キャッシュ・作業データ・WAR を含まない",
+                      "result":  "合格",
+                      "expected":  "0/False/0",
+                      "actual":  "0/False/0",
+                      "evidence":  "0 個の JAR"
+                  },
+                  {
+                      "id":  "A-zip-compile",
+                      "title":  "配布 ZIP と JDK だけで、メソッド長の推定に成功する",
+                      "result":  "合格",
+                      "expected":  "0/完全測定/True",
+                      "actual":  "0/完全測定/True",
+                      "evidence":  "M=266、<作業場所>\\Zip\\出力 (結果\u0026記録)\\JspAudit_container_20261230_034403\\JspAudit_container_20261230_034403.xlsx"
+                  },
+                  {
+                      "id":  "A-zip-offline",
+                      "title":  "CLI と測定用 JVM の TCP 接続を確認する（88 回採取）",
+                      "result":  "合格",
+                      "expected":  "3/0",
+                      "actual":  "3/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-zip-jdk",
+                      "title":  "推定プログラムを作業フォルダーに作る",
+                      "result":  "合格",
+                      "expected":  "1",
+                      "actual":  "1",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-zip-readonly",
+                      "title":  "実行しても、展開したファイルは変わらず、増えない",
+                      "result":  "合格",
+                      "expected":  "48/0",
+                      "actual":  "48/0",
+                      "evidence":  ""
+                  },
+                  {
+                      "id":  "A-zip-nonet",
+                      "title":  "実行時のソースに、ネットワークへ接続する処理がない",
+                      "result":  "合格",
+                      "expected":  "",
+                      "actual":  "",
+                      "evidence":  ""
+                  }
+              ]
+}
