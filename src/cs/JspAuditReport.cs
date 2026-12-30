@@ -348,6 +348,7 @@ namespace JspAudit
         {
             s.TitleCols = freezeCols;
             s.Paginate(68);
+            if (s.BreakAfter > 0) { s.ColumnBreaks.Clear(); s.ColumnBreaks.Add(s.BreakAfter); }
             CellStyle t = CellStyle.Default;
             t.Bold = true;
             t.Size = 12;
@@ -751,19 +752,17 @@ namespace JspAudit
             for (int k = 0; k < shown.Count && k < max; k++)
             {
                 UnitResult u = shown[k];
+                if (k == m.Targets.Count) { Lines(s, "いまは成功していて、設定を変えると失敗する JSP", b, 0); }
                 CellStyle c = Cell(row++ % 2 == 1);
                 s.Begin();
-                string label = u.Key + (k < m.Targets.Count ? "" : "\n（変更なしなら成功）");
-                CellStyle link = c.Link();
-                link.Wrap = true;
-                s.Text(label, link);
+                s.Text(u.Key, c.Link());
                 LinkTo04(s, u.LaneId, u.Key);
                 for (int i = 1; i < m.Outcomes.Count; i++)
                 {
                     string mark = Mark(m.Outcomes[i].Trial.Find(u.Key));
                     s.Text(mark, MarkStyle(c, mark));
                 }
-                s.End(Height(s, new string[] { label }, 9));
+                s.End(Height(s, new string[] { u.Key }, 9));
             }
             Lines(s, (shown.Count > 0 ? "○は成功、×は失敗、―は未測定です。" : "") + "「①②」は①と②の両方を設定した結果です。設定は servlet-container 全体に効くため、ほかの JSP への影響も数えています。残りの単位はバイトです。", p, 0);
             Lines(s, "比較の基準は、" + (FromConfig(m.Lane) ? "指定した設定ファイルの値です。" : "製品の既定値です。実環境で JSP 設定を変えている場合は、standalone.xml などを指定して再調査してください。"), p, 0);
@@ -1837,9 +1836,9 @@ namespace JspAudit
             string note = "1 行が 1 つの JSP です。左から「変更なし」、①②③を変えた 7 通りの順に、最も長いメソッドのバイト数を並べています。65,535 以下ならコンパイルできます。"
                 + "\n「上限超過」と「エラー」は失敗です。濃い枠で囲んだ太字の数値は、その設定で失敗から成功に変わったことを示します。"
                 + "\n① mapped-file=false　② generate-strings-as-char-arrays=true　③ tag-pooling=false　「①②」は両方を設定した結果です。設定の選び方は「" + S11 + "」にあります。";
-            Header(s, note, groups.ToArray(), 1);
             // 版の途中で改ページせず、旧版の 8 列をまとめて次のページに送る
-            if (other != null) { s.ColumnBreaks.Clear(); s.ColumnBreaks.Add(2 + JspVariant.All.Length + 1); }
+            if (other != null) { s.BreakAfter = 2 + JspVariant.All.Length + 1; }
+            Header(s, note, groups.ToArray(), 1);
             return s;
         }
 
@@ -2402,6 +2401,8 @@ namespace JspAudit
         public bool FitWidth = true;
         public int Scale = 100;
         public List<int> ColumnBreaks = new List<int>();
+        /// <summary>0 でなければ、印刷の改ページをこの列の後だけに置く。</summary>
+        public int BreakAfter;
         public int TitleCols;
         public string FooterNote;
         public int RowCount { get { return row; } }

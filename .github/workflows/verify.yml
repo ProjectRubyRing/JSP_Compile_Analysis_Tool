@@ -20,7 +20,7 @@ jobs:
           Copy-Item work D:\v\work -Recurse -Force
           Set-Culture ja-JP; chcp 932 | Out-Null
           New-Item -ItemType Directory D:\v\tw, D:\v\res | Out-Null
-          if ('${{ matrix.what }}' -eq 'Gui') { New-Item -ItemType Directory D:\v\tw\Gui | Out-Null; powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\tests\Test-Gui.ps1 -JdkHome $env:JAVA_HOME_21_X64 -WorkRoot D:\v\tw\Gui -ResultDir D:\v\res -NoExcel *> D:\v\tests.log; Copy-Item D:\v\tw\Gui\shots D:\v\res\shots -Recurse }
+          if ('${{ matrix.what }}' -eq 'Gui') { New-Item -ItemType Directory D:\v\tw\Gui | Out-Null; powershell.exe -NoProfile -File D:\v\work\tests\Build-Fixtures.ps1 -JdkHome $env:JAVA_HOME_21_X64 | Out-Null; powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\tests\Test-Gui.ps1 -JdkHome $env:JAVA_HOME_21_X64 -WorkRoot D:\v\tw\Gui -ResultDir D:\v\res -NoExcel *> D:\v\tests.log; Copy-Item D:\v\tw\Gui\shots D:\v\res\shots -Recurse }
           else {
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& 'D:\v\work\tests\Run-Tests.ps1' -JdkHome '$env:JAVA_HOME_21_X64' -WorkRoot D:\v\tw -ResultDir D:\v\res -Group ${{ matrix.what }}" *> D:\v\tests.log
           }
