@@ -338,6 +338,8 @@ public final class JspAuditEstimator {
         }
     }
 
+    private static final char[] HEX = "0123456789abcdef".toCharArray();
+
     private static void json(StringBuilder b, Object v) {
         if (v == null || v instanceof Number || v instanceof Boolean) {
             b.append(v);
@@ -369,7 +371,7 @@ public final class JspAuditEstimator {
                 if (c == '"' || c == '\\') {
                     b.append('\\').append(c);
                 } else if (c < 0x20 || c > 0x7e) {
-                    b.append(String.format("\\u%04x", (int) c));
+                    b.append("\\u").append(HEX[c >> 12]).append(HEX[c >> 8 & 15]).append(HEX[c >> 4 & 15]).append(HEX[c & 15]);
                 } else {
                     b.append(c);
                 }
@@ -4584,17 +4586,49 @@ public final class JspAuditEstimator {
             return super.visitCase(n, p);
         }
 
-        private void statements(List<? extends StatementTree> list) {
-            for (int i = 0; i < list.size(); i++) {
-                if (list.get(i) instanceof VariableTree) {
-                    VariableTree v = (VariableTree) list.get(i);
-                    Uses u = new Uses(v.getName());
-                    u.scan(list.subList(i + 1, list.size()), null);
-                    if (!u.read) {
-                        cut(v, v.getInitializer());
-                        for (int k = 0; k < u.writes.size(); k++) {
-                            cut(u.statements.get(k), u.writes.get(k).getExpression());
+        private void statements(List<? extends StatementTree> parsed) {
+            boolean declares = false;
+            for (StatementTree s : parsed) {
+                declares |= s instanceof VariableTree;
+            }
+            if (!declares) {
+                return;
+            }
+            // javac の List は連結リストで、size() と get() に要素数だけの時間がかかる。文の多い JSP のために配列へ写す
+            List<StatementTree> list = new ArrayList<>(parsed);
+            // 変数ごとに後ろの文をすべて調べ直さないよう、名前がどの文に出てくるかを先に 1 回だけ調べる
+            Map<String, List<StatementTree>> uses = new HashMap<>();
+            for (StatementTree s : list) {
+                new TreeScanner<Void, Void>() {
+                    @Override
+                    public Void visitIdentifier(IdentifierTree n, Void p) {
+                        List<StatementTree> l = uses.computeIfAbsent(n.getName().toString(), k -> new ArrayList<>());
+                        if (l.isEmpty() || l.get(l.size() - 1) != s) {
+                            l.add(s);
                         }
+                        return null;
+                    }
+                }.scan(s, null);
+            }
+            Map<StatementTree, Integer> order = new java.util.IdentityHashMap<>();
+            for (int i = 0; i < list.size(); i++) {
+                order.put(list.get(i), i);
+            }
+            for (int i = 0; i < list.size(); i++) {
+                if (!(list.get(i) instanceof VariableTree)) {
+                    continue;
+                }
+                VariableTree v = (VariableTree) list.get(i);
+                Uses u = new Uses(v.getName());
+                for (StatementTree s : uses.getOrDefault(v.getName().toString(), List.of())) {
+                    if (order.get(s) > i && !u.read) {
+                        u.scan(s, null);
+                    }
+                }
+                if (!u.read) {
+                    cut(v, v.getInitializer());
+                    for (int k = 0; k < u.writes.size(); k++) {
+                        cut(u.statements.get(k), u.writes.get(k).getExpression());
                     }
                 }
             }
@@ -5236,6 +5270,8 @@ public final class JspAuditEstimator {
     static final class Pool {
         private final byte[] b;
         private final int[] at;
+        /** 一度読んだ文字列。メソッドや変数ごとに同じ定数を何度も調べるので、復号は 1 回にする。 */
+        private final String[] texts;
         private final Map<Object, Integer> order = new HashMap<>();
         private int next = 1;
         /** 定数プールの次の位置。 */
@@ -5244,6 +5280,7 @@ public final class JspAuditEstimator {
         Pool(byte[] b) {
             this.b = b;
             at = new int[u2(8)];
+            texts = new String[at.length];
             int i = 10;
             for (int k = 1; k < at.length; k++) {
                 at[k] = i;
@@ -5267,7 +5304,10 @@ public final class JspAuditEstimator {
         }
 
         String text(int k) {
-            return b[at[k]] == 1 ? new String(b, at[k] + 3, u2(at[k] + 1), StandardCharsets.UTF_8) : "";
+            if (texts[k] == null) {
+                texts[k] = b[at[k]] == 1 ? new String(b, at[k] + 3, u2(at[k] + 1), StandardCharsets.UTF_8) : "";
+            }
+            return texts[k];
         }
 
         boolean isEmptyString(int k) {

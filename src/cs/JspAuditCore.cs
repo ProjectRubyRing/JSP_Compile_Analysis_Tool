@@ -155,6 +155,8 @@ namespace JspAudit
         /// EAP はこのサーブレットへサーバーの JSP 設定を渡さないので、翻訳条件が他のページと違う。
         /// </summary>
         public string JspFileServlet;
+        /// <summary>*.jsp として届くページが、web.xml の jsp-file からも使われるときの servlet-name。その経路にはサーバーの JSP 設定が効かない。</summary>
+        public string AlsoJspFile;
         /// <summary>同じ Web パスの別の資源に隠されているとき、その相手。</summary>
         public string HiddenBy;
         public string Bom;
@@ -334,6 +336,8 @@ namespace JspAudit
         public string Container = "default";
         public readonly List<SettingTrial> Trials = new List<SettingTrial>();
         internal bool IsTrial;
+        /// <summary>この方式の準備で見つかった問題。並行して測定しても順番が変わらないよう、終了後に方式の順で報告へ移す。</summary>
+        internal readonly List<Diagnostic> Problems = new List<Diagnostic>();
         public List<string> Evidence = new List<string>();
         public List<string> Warnings = new List<string>();
         public EapInfo Eap;
@@ -1178,7 +1182,7 @@ namespace JspAudit
                 foreach (string n in e.Notes) { if (IsRelevant(e.Path)) { Problem("棚卸し", "/" + e.Path, n, null); } }
                 if (e.Rejected != null)
                 {
-                    Problem("棚卸し", e.Path, e.Rejected, "このエントリは展開・翻訳に使わない。WAR の作り方を確認する");
+                    Problem("棚卸し", e.Path, e.Rejected, "この項目は展開にもコンパイルにも使いません。WAR の作り方を確認してください。");
                     if (Kind(e.Path) != null) { AddItem("WAR", e, null, null).UnitReason = "対象外: " + e.Rejected; }
                     continue;
                 }
@@ -1186,7 +1190,7 @@ namespace JspAudit
                 if (e.Path.StartsWith("WEB-INF/classes/", StringComparison.Ordinal)) { classes.Add(e); }
                 else if (IsLib(e.Path)) { libs.Add(e); }
                 try { ReadWebEntry(a, e, cancel); }
-                catch (InvalidDataException ex) { Problem("棚卸し", "/" + e.Path, "読み取れない: " + ex.Message, "WAR を作り直すか、転送時の破損を確認する"); }
+                catch (InvalidDataException ex) { Problem("棚卸し", "/" + e.Path, "読み取れない: " + ex.Message, "WAR を作り直すか、転送中に壊れていないか確認してください。"); }
             }
             string descriptor = "WEB-INF/web.xml";
             foreach (ArchiveEntry e in a.Entries)
@@ -1349,7 +1353,7 @@ namespace JspAudit
             catch (InvalidDataException ex)
             {
                 AppJars.Remove(file);
-                Problem("棚卸し", "/" + e.Path, "JAR を読めない: " + ex.Message, "JAR が壊れていないか確認する。この JAR のクラスとタグは使われない");
+                Problem("棚卸し", "/" + e.Path, "JAR を読めない: " + ex.Message, "JAR が壊れていないか確認してください。この JAR のクラスとタグは使いません。");
             }
         }
 
@@ -1380,7 +1384,7 @@ namespace JspAudit
                         if (s.HiddenBy != null && winner.Container != "WAR")
                         {
                             Problem("棚卸し", web, "複数の JAR が同じ Web パスを提供している: " + winner.Display + " / " + s.Display,
-                                "EAP はどちらを使うかを保証しない（HashSet で保持するため）。片方を取り除くか、実サーバーで確認する");
+                                "EAP がどちらを使うかは決まっていません。片方を取り除くか、実サーバーで確認してください。");
                         }
                     }
                     else if (!hidden) { knownFiles[web] = e; }
@@ -1458,7 +1462,7 @@ namespace JspAudit
         private void ReadXml(Archive a, ArchiveEntry e, string display, Action<XmlDocument, string> read)
         {
             try { read(Parse(a.ReadAll(e)), display); }
-            catch (XmlException ex) { Problem("棚卸し", display, "XML を解析できない: " + ex.Message, "XML の書式を直す"); }
+            catch (XmlException ex) { Problem("棚卸し", display, "XML を解析できない: " + ex.Message, "XML の書式を直してください。"); }
             catch (InvalidDataException ex) { Problem("棚卸し", display, "読み取れない: " + ex.Message, null); }
         }
 
@@ -1650,14 +1654,14 @@ namespace JspAudit
                         s.JspFileServlet = servlet;
                         s.UnitReason = "web.xml の jsp-file（servlet-name " + servlet + "）。Jastow の既定値とこの servlet の init-param で翻訳します。";
                     }
-                    if (!s.IsPage) { s.UnitReason = "対象外: 単独翻訳の対象にならない断片（取込元の親ページで計測）"; }
+                    if (!s.IsPage) { s.UnitReason = "対象外: 単独翻訳の対象にならない断片（取込元の親ページで測定）"; }
                 }
             }
             foreach (string j in Web.JspFiles.Keys)
             {
                 SourceItem page = FindWeb(j);
-                if (page != null && page.IsPage && page.JspFileServlet == null) { page.UnitReason += "。web.xml の jsp-file（servlet-name " + Web.JspFiles[j] + "）からも使われる。先にそちらから翻訳されると、サーバーの JSP 設定ではなく Jastow の既定値になる"; }
-                if (page == null) { Problem("棚卸し", j, "web.xml の jsp-file が WAR 内に無い（servlet-name " + Web.JspFiles[j] + "）", "パスと大小文字を確認する"); }
+                if (page != null && page.IsPage && page.JspFileServlet == null) { page.AlsoJspFile = Web.JspFiles[j]; page.UnitReason += "。web.xml の jsp-file（servlet-name " + Web.JspFiles[j] + "）からも使われる。先にそちらから翻訳されると、サーバーの JSP 設定ではなく Jastow の既定値になる"; }
+                if (page == null) { Problem("棚卸し", j, "web.xml の jsp-file が WAR 内に無い（servlet-name " + Web.JspFiles[j] + "）", "パスと大文字・小文字を確認してください。"); }
             }
             ScanPassive();
             Items.Sort(delegate(SourceItem x, SourceItem y)
@@ -3168,7 +3172,7 @@ namespace JspAudit
                     break;
                 case "disabled":
                     s.Applied = false;
-                    s.Note = original == "true" ? "この servlet-container では JSP が無効。計測のため有効とみなす" : "適用しない";
+                    s.Note = original == "true" ? "この servlet-container では JSP が無効です。測定のため有効として扱いました" : "この設定は使いません";
                     break;
                 default: break;
             }
@@ -4110,6 +4114,7 @@ namespace JspAudit
         public bool Stopped;
         public string Command;
         private readonly object gate = new object();
+        private volatile int lines;
 
         /// <summary>設定されていて、かつ起動時に取り除いた変数の名前（値は記録しない）。</summary>
         public static List<string> ClearedNow()
@@ -4163,7 +4168,7 @@ namespace JspAudit
                     try
                     {
                         string line;
-                        while ((line = p.StandardOutput.ReadLine()) != null) { Handle(line, log); }
+                        while ((line = p.StandardOutput.ReadLine()) != null) { Handle(line, log); lines++; }
                     }
                     catch (Exception e) { failure = e; job.Kill(); }
                 });
@@ -4189,7 +4194,8 @@ namespace JspAudit
                     }
                 }
                 p.WaitForExit();
-                outReader.Join(15000);
+                // JVM が終わっても、受け取った結果の解析が残っていることがある。進んでいる間は待ち、途中の結果を捨てない
+                for (int seen = -1; !outReader.Join(15000) && seen != lines; ) { seen = lines; }
                 errReader.Join(5000);
                 ExitCode = p.ExitCode;
                 lock (gate) { log.WriteLine("==== 終了コード " + ExitCode + (Stopped ? "（ツールが終了させた）" : "")); }
@@ -4561,7 +4567,8 @@ namespace JspAudit
             SetProgram(j2, lane);
             j2.JobFile = job;
             j2.HeapMb = run.Options.HeapMb;
-            j2.ShortLived = units.Count <= 200;
+            // 複数の JVM が同時に動くときは CPU が先に足りなくなるので、JIT を軽くする範囲を広げる（実測: 2 つ同時なら 720 ページでほぼ同じ時間になる）
+            j2.ShortLived = units.Count <= (run.Parallel > 1 ? 500 : 200);
             j2.LogPath = lane.LogPath;
             j2.OnEvent = OnEvent;
             j2.ShouldStop = ShouldStop;
@@ -4663,6 +4670,7 @@ namespace JspAudit
 
         private void Unresolved(Dictionary<string, object> e)
         {
+            List<string> absent = new List<string>();
             foreach (string u in Json.Strings(e, "unresolved"))
             {
                 string[] p = u.Split('\t');
@@ -4671,19 +4679,20 @@ namespace JspAudit
                 foreach (string m in lane.ExtraModules) { user |= m == p[0]; }
                 foreach (string j in lane.ExtraJars) { user |= j == p[0]; }
                 foreach (string j in run.War.AppJars) { user |= j == p[0]; }
-                if (!user) { lane.Evidence.Add("この製品構成に無いモジュール: " + p[0]); continue; }
+                if (!user) { absent.Add(p[0]); continue; }
                 Diagnostic d = Diag(null, "準備");
                 d.Category = Classifier.Dependency;
                 d.Message = "外部モジュールまたは JAR を読み込めない: " + p[0] + (p.Length > 1 ? "（" + p[1] + "）" : "");
                 d.Advice = "「追加モジュール」にモジュールの場所を指定してください。";
                 ReportProblem(d);
             }
+            if (absent.Count > 0) { lane.Evidence.Add("この製品構成に無いモジュール（" + absent.Count + " 個）: " + string.Join("、", absent.ToArray())); }
         }
 
         private void ReportProblem(Diagnostic d)
         {
             if (lane.IsTrial) { lane.Warnings.Add(d.Message); }
-            else { run.AddProblem(d); }
+            else { lane.Problems.Add(d); }
         }
 
         private void WebProblems(Dictionary<string, object> e)
@@ -4695,7 +4704,7 @@ namespace JspAudit
                     Diagnostic d = Diag(null, "TLD / web.xml の読取り");
                     d.Category = Classifier.Tld;
                     d.Message = p;
-                    d.Advice = "該当する記述子を確認する。影響するタグを使う JSP の結果に注意する";
+                    d.Advice = "該当する TLD などの定義を確認してください。そのタグを使う JSP の結果にも影響します。";
                     ReportProblem(d);
                 }
             }
@@ -4722,7 +4731,7 @@ namespace JspAudit
             d.Advice = Classifier.Advice(d.Category);
             u.Diagnostics.Add(d);
             finished.Add(key);
-            run.Progress.Finished(u);
+            run.Progress.Finished(lane.Title, u);
         }
 
         private void Page(Dictionary<string, object> e)
@@ -4733,7 +4742,7 @@ namespace JspAudit
             if (!lane.Units.TryGetValue(uri, out u) || finished.Contains(uri)) { return; }
             Fill(u, e);
             finished.Add(uri);
-            run.Progress.Finished(u);
+            run.Progress.Finished(lane.Title, u);
         }
 
         private void Tag(Dictionary<string, object> e)
@@ -4911,7 +4920,7 @@ namespace JspAudit
                 r.Child = t != null ? t.Key : file;
                 r.Resolution = "解決済み";
                 r.Basis = "翻訳エンジンの構文木（" + lane.Title + "）";
-                r.Note = "独立したクラスとして計測（親のメソッド長には含まれない）";
+                r.Note = "独立したクラスとして測定（親のメソッド長には含まれない）";
                 u.Includes.Add(r);
             }
         }
@@ -5773,22 +5782,22 @@ namespace JspAudit
         {
             switch (category)
             {
-                case MethodTooLong: return "取込元を分割し、静的 include を jsp:include（動的）へ変える、繰返し部分をタグファイルや Java クラスへ移す、などで 1 メソッドの命令を減らす";
-                case StringConstant: return "1 個の文字列定数を分割する（メソッド長とは別の制限）";
-                case ConstantPool: return "1 ページに含まれる文字列・参照の種類を減らす（ページを分割する）";
-                case ClassStructure: return "JSP 宣言部のフィールド・メソッド・引数の数を減らす";
-                case Syntax: return "該当行の JSP / Java の記述を直す";
+                case MethodTooLong: return "1 つのメソッドに入る処理を減らしてください。例: JSP を分割して jsp:include（動的）で呼び出す、静的 include を jsp:include に変える、繰り返し部分をタグファイルや Java クラスに移す。";
+                case StringConstant: return "長い文字列を複数に分けてください。1 つの文字列の長さの制限で、メソッド長の上限とは別のものです。";
+                case ConstantPool: return "ページを分割して、1 ページに含まれる文字列と参照の種類を減らしてください。";
+                case ClassStructure: return "JSP 宣言部（<%! %>）のフィールド、メソッド、引数の数を減らしてください。";
+                case Syntax: return "該当行の JSP または Java の記述を直してください。";
                 case Dependency: return "不足しているクラスを含む JAR を「追加依存 JAR」に指定し、再実行してください。";
-                case Tld: return "taglib の uri と TLD の場所を確認する。TLD が別 JAR にあるなら「追加依存」に指定する";
-                case Encoding: return "pageEncoding・BOM・web.xml の page-encoding の指定を一致させる";
-                case Cycle: return "自分自身を（直接または間接に）取り込む静的 include をなくす";
-                case Semantic: return "該当行の Java コードを直す。変数が親ページで宣言される前提の断片なら、親ページの結果を見る";
-                case Include: return "取込先のパスと大小文字を確認する。実行時に生成されるファイルなら WAR に含めて再実行する";
-                case Environment: return "詳細設定のヒープ上限を上げる、または空き容量を確認して再実行する";
-                case TagFailure: return "先に、参照しているタグファイル側の失敗を解消する";
-                case Abnormal: return "ログで直前の処理を確認する。WAR 内のタグ検証クラスが外部接続を待つ場合は、その依存を外して再実行する";
-                case Unknown: return "対応表（class,jsp）を指定して再取込する";
-                default: return "診断の原文と生成 Java を確認する";
+                case Tld: return "taglib の uri と TLD の場所を確認してください。TLD が別の JAR にある場合は、その JAR を「追加依存 JAR」に指定してください。";
+                case Encoding: return "pageEncoding、BOM、web.xml の page-encoding の指定をそろえてください。";
+                case Cycle: return "自分自身を直接または間接に取り込んでいる静的 include をなくしてください。";
+                case Semantic: return "該当行の Java コードを直してください。親ページで宣言した変数を使う断片の場合は、親ページの結果を確認してください。";
+                case Include: return "取込先のパスと大文字・小文字を確認してください。実行時に作られるファイルの場合は、WAR に含めて再実行してください。";
+                case Environment: return "詳細設定のヒープ上限を上げるか、空き容量を確認してから、再実行してください。";
+                case TagFailure: return "先に、参照しているタグファイルの失敗を直してください";
+                case Abnormal: return "ログで直前の処理を確認してください。WAR 内のタグ検証クラスが外部への接続を待っている場合は、その処理を外して再実行してください。";
+                case Unknown: return "対応表（class,jsp）を指定して、もう一度取り込んでください。";
+                default: return "診断の原文と生成された Java を確認してください。";
             }
         }
     }
@@ -6146,6 +6155,8 @@ namespace JspAudit
         public bool Compile;
         public Thresholds Thresholds = new Thresholds();
         public int Threads = Math.Max(1, Math.Min(4, Environment.ProcessorCount / 2));
+        /// <summary>版や JSP 設定の条件を同時にいくつ測定するか。0 なら、論理プロセッサ数と物理メモリから決める。</summary>
+        public int ParallelLanes;
         public int HeapMb = 1024;
         public int UnitTimeoutSeconds = 300;
         public bool KeepWork;
@@ -6192,9 +6203,8 @@ namespace JspAudit
         internal void Begin(string p) { lock (gate) { phase = p; unit = ""; } Log(p); }
         internal void Current(string l, string u) { lock (gate) { lane = l; unit = u; } }
 
-        internal void Finished(UnitResult u)
+        internal void Finished(string title, UnitResult u)
         {
-            string mark;
             lock (gate)
             {
                 done++;
@@ -6205,10 +6215,9 @@ namespace JspAudit
                     case State.Partial: partial++; break;
                     default: failed++; break;
                 }
-                mark = lane;
             }
             string value = u.Max.HasValue ? "M=" + u.Max.Value.ToString("N0", CultureInfo.InvariantCulture) + "（残り " + u.Remaining.Value.ToString("N0", CultureInfo.InvariantCulture) + "）" + u.Level : LaneRunner.OneLine(u.Detail);
-            if (u.State != State.Measured || Level.Rank(u.Level) >= 2) { Log("[" + mark + "] " + u.State + " " + u.Key + " " + value); }
+            if (u.State != State.Measured || Level.Rank(u.Level) >= 2) { Log("[" + title + "] " + u.State + " " + u.Key + " " + value); }
         }
 
         public void Log(string line)
@@ -6254,6 +6263,8 @@ namespace JspAudit
         public List<Diagnostic> Problems = new List<Diagnostic>();
         public List<Comparison> Comparisons = new List<Comparison>();
         public readonly List<SettingRemedy> Remedies = new List<SettingRemedy>();
+        /// <summary>新版の失敗を、どの設定で成功させられるかの判定。新版を測定していなければ null。</summary>
+        public SettingSummary Summary;
         public Lane OldLane;
         public Lane NewLane;
         public Lane RefOldLane;
@@ -6409,7 +6420,7 @@ namespace JspAudit
                 d.UnitKey = Path.GetFileName(Options.WarPath);
                 d.Category = "WAR 構造";
                 d.Message = "WAR を開けない: " + e.Message;
-                d.Advice = "WAR を作り直すか、転送時の破損を確認する";
+                d.Advice = "WAR を作り直すか、転送中に壊れていないか確認してください。";
                 AddProblem(d);
                 return;
             }
@@ -6423,6 +6434,9 @@ namespace JspAudit
                     : "。中に別の WAR がある（" + string.Join("、", War.NestedWars.ToArray()) + "）。EAR などを選んだときは、中の WAR を取り出して 1 つずつ指定する"));
             }
         }
+
+        /// <summary>同時に測定している条件の数。</summary>
+        internal int Parallel = 1;
 
         private void Measure()
         {
@@ -6438,31 +6452,99 @@ namespace JspAudit
             {
                 if (l.Kind == Lane.Existing || !l.Requested) { continue; }
                 if (l.Status == "失敗") { continue; } // 環境チェックの段階で使えないと分かった方式。理由は記録済み
-                if (!Options.Compile) { l.Requested = false; l.Status = "未実行"; l.StatusReason = "WAR を信頼する指定がないため、コンパイルしない"; continue; }
-                if (Cancelled) { l.Status = "中止"; l.StatusReason = "開始前に中止された"; continue; }
-                CompileLane(l);
+                if (!Options.Compile) { l.Requested = false; l.Status = "未実行"; l.StatusReason = "WAR を信頼する指定がないため、コンパイルしていません。"; }
             }
+            int parallel = Parallel = ParallelLanes();
+            if (compile.Count > 0) { Progress.Log("同時に測定する条件の数: " + parallel + "（1 条件あたりの並列数 " + Options.Threads + "）"); }
+            RunAll(compile.Count, parallel, delegate(int i)
+            {
+                if (Cancelled) { compile[i].Status = "中止"; compile[i].StatusReason = "開始前に中止されました。"; }
+                else { CompileLane(compile[i]); }
+            });
+            foreach (Lane l in compile) { Problems.AddRange(l.Problems); }
             ReadExisting();
-            if (Options.SkipSettingComparison || pages == 0) { return; }
+            if (Options.SkipSettingComparison || pages == 0 || compile.Count == 0) { return; }
             // 基準の両版と既存生成物を先に確保する。追加条件の失敗は基準の判定や終了コードに混ぜない。
+            List<KeyValuePair<Lane, JspVariant>> work = new List<KeyValuePair<Lane, JspVariant>>();
+            foreach (JspVariant v in JspVariant.All)
+            {
+                // 基準ですでに指定の値になっている属性だけの条件は、同じ入力になるので測り直さない
+                foreach (Lane basis in compile) { if (v.Mask != 0 && v.Reduced(basis) == v) { work.Add(new KeyValuePair<Lane, JspVariant>(basis, v)); } }
+            }
+            SettingTrial[] done = new SettingTrial[work.Count];
+            RunAll(work.Count, parallel, delegate(int i)
+            {
+                Lane basis = work[i].Key;
+                Lane trial = work[i].Value.CreateLane(basis);
+                if (Cancelled || basis.Engine == null)
+                {
+                    trial.StatusReason = Cancelled ? "中止されたため測定していません。" : "変更なしの状態でエンジンを起動できなかったため、測定していません。";
+                }
+                else { CompileLane(trial); }
+                done[i] = new SettingTrial(work[i].Value, basis, trial);
+                // 追加条件の class は集計後に再読しない。保持の指定がなければ、すぐに作業領域を空ける。
+                if (!Options.KeepWork && trial.ScratchDir != null) { CleanFolder(trial.ScratchDir); }
+            });
             foreach (Lane basis in compile)
             {
                 foreach (JspVariant variant in JspVariant.All)
                 {
-                    Lane trial = variant.Mask == 0 ? basis : variant.CreateLane(basis);
-                    if (trial != basis)
-                    {
-                        if (Cancelled || basis.Engine == null)
-                        {
-                            trial.StatusReason = Cancelled ? "中止のため未測定" : "基準のエンジンを起動できないため未測定";
-                        }
-                        else { CompileLane(trial); }
-                    }
-                    basis.Trials.Add(new SettingTrial(variant, basis, trial));
-                    // 追加条件の class は集計後に再読しない。保持の指定がなければ次の条件の前に作業領域を戻す。
-                    if (trial.IsTrial && !Options.KeepWork && trial.ScratchDir != null) { CleanFolder(trial.ScratchDir); }
+                    if (variant.Mask == 0) { basis.Trials.Add(new SettingTrial(variant, basis, basis)); continue; }
+                    JspVariant same = variant.Reduced(basis);
+                    int at = work.FindIndex(delegate(KeyValuePair<Lane, JspVariant> x) { return x.Key == basis && x.Value == same; });
+                    if (same == variant) { basis.Trials.Add(done[at]); }
+                    else { basis.Trials.Add(new SettingTrial(variant, basis, at < 0 ? basis.Trials[0] : done[at])); }
                 }
             }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MemoryStatus
+        {
+            public uint Length, Load;
+            public ulong TotalPhysical, AvailablePhysical, TotalPage, AvailablePage, TotalVirtual, AvailableVirtual, AvailableExtended;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
+        /// <summary>
+        /// 同時に動かす JVM の数。1 つの JVM が Threads 個のページを並行して処理するので、合計が論理プロセッサ数を超えない数にする。
+        /// 各 JVM がヒープの上限まで使っても、空いている物理メモリの半分に収める。並行数の指定（Threads）があるときは、負荷を抑える意図とみなして 1 つずつ動かす。
+        /// </summary>
+        private int ParallelLanes()
+        {
+            if (Options.ParallelLanes > 0) { return Options.ParallelLanes; }
+            int n = Math.Max(1, Math.Min(4, Environment.ProcessorCount / Math.Max(1, Options.Threads)));
+            MemoryStatus m = new MemoryStatus();
+            m.Length = (uint)Marshal.SizeOf(typeof(MemoryStatus));
+            if (!GlobalMemoryStatusEx(ref m)) { return 1; }
+            return (int)Math.Max(1, Math.Min((ulong)n, m.AvailablePhysical / 2 / ((ulong)Options.HeapMb << 20)));
+        }
+
+        /// <summary>0～count-1 の仕事を、最大 parallel 個ずつ同時に実行する。始める順番は番号順。</summary>
+        private static void RunAll(int count, int parallel, Action<int> body)
+        {
+            int next = -1;
+            Exception error = null;
+            ThreadStart loop = delegate
+            {
+                // 別スレッドの例外を放置すると、画面ごと終了する。残りの仕事を始めずに、呼び出し元へ渡す
+                try { for (int i; error == null && (i = Interlocked.Increment(ref next)) < count; ) { body(i); } }
+                catch (Exception e) { Interlocked.CompareExchange(ref error, e, null); }
+            };
+            List<Thread> threads = new List<Thread>();
+            for (int i = 1; i < Math.Min(count, parallel); i++)
+            {
+                Thread t = new Thread(loop);
+                t.IsBackground = true;
+                t.Start();
+                threads.Add(t);
+            }
+            loop();
+            foreach (Thread t in threads) { t.Join(); }
+            if (error is OperationCanceledException) { throw new OperationCanceledException(error.Message, error); }
+            if (error != null) { throw new InvalidOperationException(error.GetType().Name + ": " + error.Message, error); }
         }
 
         private void CompileLane(Lane l)
@@ -6509,7 +6591,7 @@ namespace JspAudit
                     l.Side = verified ? i.Side : "";
                     string side = i.Side == "any" ? "" : " " + i.Expected;
                     l.Title = "既存生成物" + side + (verified ? "" : "（由来不明）");
-                    l.Basis = verified ? "出所ファイルで対象 WAR・製品版・実行世代を確認" : "由来を確認できないため単体で計測（製品版の集計には含めない）";
+                    l.Basis = verified ? "出所ファイルで対象 WAR・製品版・実行世代を確認" : "由来を確認できないため単体で測定（製品版の集計には含めない）";
                 }
                 Progress.Begin("既存生成物の取込: " + l.Title);
                 Lanes.Add(l);
@@ -6560,6 +6642,9 @@ namespace JspAudit
                     Lane l = Lanes.Find(delegate(Lane x) { return x.Id == u.LaneId; });
                     if (l != null) { Remedies.Add(new SettingRemedy(l, u)); }
                 }
+                // 憶測モードでは推定、zip モードでは実測の新版だけを判定に使う。両方を混ぜない
+                Lane target = RefNewLane ?? NewLane;
+                if (target != null && target.Engine != null) { Summary = new SettingSummary(target); }
                 NumberClasses();
             }
             try { WarUnchanged = War == null ? (bool?)null : Archive.FileSha256(Options.WarPath) == War.Sha256; }

@@ -193,7 +193,7 @@ function New-JspAuditPlan {
             [IO.File]::Delete($probe)
             $free = (New-Object IO.DriveInfo([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($p[1])))).AvailableFreeSpace
             $need = 300MB
-            if ($p[0] -eq '作業フォルダー' -and (Test-Path -LiteralPath $Request.War -PathType Leaf)) { $need += 6 * (Get-Item -LiteralPath $Request.War).Length }
+            if ($p[0] -eq '作業フォルダー' -and (Test-Path -LiteralPath $Request.War -PathType Leaf)) { $need += 10 * (Get-Item -LiteralPath $Request.War).Length }
             if ($p[0] -eq '作業フォルダー' -and $Request.Mode -eq 'Zip') { $need += 700MB }
             if ($free -lt $need) { & $check $p[0] '注意' ('{0}（空き {1:N0} MB。目安 {2:N0} MB）' -f $p[1], ($free / 1MB), ($need / 1MB)) '空き容量を増やすか、別のドライブを指定する' }
             else { & $check $p[0] 'OK' ('{0}（空き {1:N0} MB）' -f $p[1], ($free / 1MB)) '' }
@@ -398,13 +398,14 @@ function New-JspAuditPlan {
         $x = New-Object JspAudit.ExistingInput
         $x.Side = $e[0]; $x.Classes = $e[1]; $x.MapCsv = $e[2]; $x.Log = $e[3]; $x.Provenance = $e[4]; $x.Expected = $e[5]
         $o.Existing.Add($x)
-        $prov = if ($e[0] -eq 'any') { '由来不明として単体で計測する' } elseif ($e[4] -or ($e[1] -and (Test-Path -LiteralPath (Join-Path $e[1] 'provenance.txt')))) { '出所ファイルあり（WAR・版・世代は実行時に照合）' } else { '出所ファイルがないため、由来不明として単体で計測する' }
+        $prov = if ($e[0] -eq 'any') { '由来不明として単体で測定する' } elseif ($e[4] -or ($e[1] -and (Test-Path -LiteralPath (Join-Path $e[1] 'provenance.txt')))) { '出所ファイルあり（WAR・版・世代は実行時に照合）' } else { '出所ファイルがないため、由来不明として単体で測定する' }
         & $check $name 'OK' ((@($e[1], $e[3]) | Where-Object { $_ }) -join ' / ') $prov
         [void]$reasons.Add("$name を取り込む（$prov）")
     }
 
     $o.Lanes.AddRange([JspAudit.Lane[]]@($lanes))
-    if ($Request.Threads -gt 0) { $o.Threads = [Math]::Min(16, $Request.Threads) }
+    # 並列数の指定は合計の上限として扱い、版と設定の組み合わせは 1 つずつ測る
+    if ($Request.Threads -gt 0) { $o.Threads = [Math]::Min(16, $Request.Threads); $o.ParallelLanes = 1 }
     $o.HeapMb = [Math]::Max(256, $Request.HeapMb)
     $o.UnitTimeoutSeconds = [Math]::Max(10, $Request.TimeoutSeconds)
     $o.KeepWork = $Request.KeepWork

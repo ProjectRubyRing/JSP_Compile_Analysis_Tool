@@ -23,7 +23,7 @@ Add-Case 'A-nojdk' 'JDK がなくても終了せず、棚卸しと Excel 出力�
 $book = Read-Xlsx $r.Info.excel
 $t4 = Get-Table $book['04_JSP一覧'] 3
 $row = @($t4 | Where-Object { $_['完全パス（大小文字は WAR のとおり）'] -ceq '/index.jsp' })[0]
-Add-Case 'A-nojdk-row' '原本 bytes を出し、メソッド長は未測定、必要条件を示す' '未測定/True/True' "$($row['計測状態'])/$($row['原本 bytes'] -gt 0)/$($row['状態の詳細'] -like '*JDK 17 以上（推奨 21）*既存の class を取り込んでください*')" $row['状態の詳細']
+Add-Case 'A-nojdk-row' '原本 bytes を出し、メソッド長は未測定、必要条件を示す' '未測定/True/True' "$($row['測定状態'])/$($row['原本（バイト）'] -gt 0)/$($row['状態の詳細'] -like '*JDK 17 以上（推奨 21）*既存の class を取り込んでください*')" $row['状態の詳細']
 $first = ($book['01_調査概要'].Values | ForEach-Object { $_[1] }) -join "`n"
 Add-Case 'A-nojdk-overview' '未測定を「問題なし」と表示しない。原本の大きい順は参考と明記' 'True/True' "$($first -like '*上限を超えるか判定できません*')/$($first -like '*参考: 原本の大きい順（メソッド長の大小を示すものではない）*')"
 $inc = @($d.war.passiveIncludes | Where-Object { $_.parent -eq '/include/small-parent.jsp' })
@@ -65,11 +65,15 @@ $r = Wait-Audit $c1
 $trial = @($r.Data.settingTrials | Where-Object { $_.lane -eq 'estNew' -and $_.variant -eq '①' })[0]
 $flags = $trial.units[0].effective
 Add-Case 'C-trial-container' '① だけを書き込み、指定済みの③とコンテナー名を維持する' 'False/False/False/1/True' "$($flags['mapped-file'])/$($flags['generate-strings-as-char-arrays'])/$($flags['tag-pooling'])/$($trial.overrides.Count)/$($trial.commands -ceq '/subsystem=undertow/servlet-container=special/setting=jsp:write-attribute(name=mapped-file, value=false)')"
+$reuse = @($r.Data.settingTrials | Where-Object { $_.lane -eq 'estNew' } | ForEach-Object { "$($_.variant)=$($_.sameAs)" }) -join ','
+Add-Case 'C-trial-reuse' '基準ですでに③なら、③を含む組み合わせは測り直さず、同じ値になる組み合わせの結果を使う' '基準=,①=,②=,③=基準,①②=,①③=①,②③=②,①②③=①②' $reuse
 $x = @((Get-Lane $r.Data 'estNew').settings | Where-Object { $_.name -eq 'x-powered-by' })[0]
 Add-Case 'C-container' 'jboss-web.xml が指定する servlet-container の JSP 設定を使う（既定のものを使わない）' 'false/True/10' "$($x.value)/$($x.origin -like '*servlet-container special*')/$((Get-Unit $r.Data 'estOld' '/a.jsp').max - (Get-Unit $r.Data 'estNew' '/a.jsp').max)" $x.origin
 Add-Case 'C-container-note' '設定ファイルがない側には、反映できていないことを警告する' $true (((Get-Lane $r.Data 'estOld').warnings -join ' ') -like '*servlet-container "special" を指定している*')
 Add-Case 'C-jspfile-both' '*.jsp と jsp-file の両方から届くページは通常の設定で測り、もう一方の経路を注記する' 'True/True' "$((Get-Unit $r.Data 'estNew' '/both.jsp').max -eq (Get-Unit $r.Data 'estNew' '/a.jsp').max)/$(@($r.Data.war.items | Where-Object { $_.webPath -eq '/both.jsp' })[0].reason -like '*jsp-file（servlet-name top）からも使われる*')"
 $r = Wait-Audit $mapped
+$log = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $r.Info.excel) 'logs\audit.log'), [Text.Encoding]::UTF8)
+Add-Case 'C-threads' '並列数を指定したときは、版と設定の組み合わせを 1 つずつ測る' $true ($log -like '*同時に測定する条件の数: 1（1 条件あたりの並列数 3）*')
 $entry = Get-Unit $r.Data 'estNew' '/entry.jspf'
 Add-Case 'C-jspfile-fragment' 'jsp-file で単独のページに指定された JSPF を専用の設定で測る' '完全測定/True' "$(if ($entry) { $entry.state })/$((Get-Lane $r.Data 'estNew').jspFileOptions.ContainsKey('fragment'))"
 $item = @($r.Data.war.items | Where-Object { $_.webPath -eq '/index.mapped' })[0]

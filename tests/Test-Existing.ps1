@@ -153,6 +153,6 @@ $r = Wait-Audit $precompiled
 $u = Get-Unit $r.Data 'existWar' '/limit/jump.jsp'
 $t4 = Get-Table (Read-Xlsx $r.Info.excel)['04_JSP一覧'] 3
 $row = @($t4 | Where-Object { $_['完全パス（大小文字は WAR のとおり）'] -eq '/limit/jump.jsp' -and $_['測定方式'] -eq '製品 8.1.9（zip）' })[0]
-Add-Case 'X-precompiled' 'WAR 内の事前コンパイル済み class を別枠で測り、再コンパイルとの差を示す' "完全測定/41419/$((Get-Unit $r.Data 'new' '/limit/jump.jsp').max - 41419)" "$($u.state)/$($u.max)/$($row['既存 class との差 M'])" $r.Info.excel
+Add-Case 'X-precompiled' 'WAR 内の事前コンパイル済み class を別枠で測り、再コンパイルとの差を示す' "完全測定/41419/$((Get-Unit $r.Data 'new' '/limit/jump.jsp').max - 41419)" "$($u.state)/$($u.max)/$($row['既存 class との差'])" $r.Info.excel
 }
 Complete-TestGroup

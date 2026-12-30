@@ -119,8 +119,8 @@ Add-Case 'D-javap' 'javap で見た最後の命令（return、1 byte）の位置
 $book = Read-Xlsx $r.Info.excel
 $t6 = Get-Table $book['06_メソッド明細'] 3
 $tie = @($t6 | Where-Object { $_['生成元'] -eq '/max/ties.jsp' -and $_['測定方式'] -eq '製品 8.1.9（zip）' -and $_.ContainsKey('最大') })
-Add-Case 'C-ties' '最大が同じ長さで 2 つあるとき、両方に最大の印を付ける' 't1,t2/1' "$(($tie | ForEach-Object { $_['メソッド名'] } | Sort-Object) -join ',')/$(@($tie | ForEach-Object { $_['code_length'] } | Select-Object -Unique).Count)" $r.Info.excel
-$sum = ($t6 | ForEach-Object { if ($_.ContainsKey('code_length')) { $_['code_length'] } } | Measure-Object -Sum).Sum
+Add-Case 'C-ties' '最大が同じ長さで 2 つあるとき、両方に最大の印を付ける' 't1,t2/1' "$(($tie | ForEach-Object { $_['メソッド名'] } | Sort-Object) -join ',')/$(@($tie | ForEach-Object { $_['メソッド長（バイト）'] } | Select-Object -Unique).Count)" $r.Info.excel
+$sum = ($t6 | ForEach-Object { if ($_.ContainsKey('メソッド長（バイト）')) { $_['メソッド長（バイト）'] } } | Measure-Object -Sum).Sum
 $jsum = 0; $jcount = 0
 foreach ($l in $d.lanes) { foreach ($u in $l.units) { foreach ($c in $u.classes) { foreach ($m in $c.methods) { $jcount++; if ($null -ne $m.codeLength) { $jsum += $m.codeLength } } } } }
 Add-Case 'G-methods' '06 の行数と code_length の合計が元データと一致' "$jcount/$jsum" "$($t6.Count)/$sum" $r.Info.excel
@@ -132,22 +132,35 @@ foreach ($row in $t4) {
     $key = $row['完全パス（大小文字は WAR のとおり）']
     $item = @($d.war.items | Where-Object { ($_.webPath -ceq $key) -or ("$($_.container)!/$($_.path)" -ceq $key) })[0]
     $u = Get-Unit $d $lane.id $item.key
-    foreach ($p in @(@('最大 M', 'max'), @('残り', 'remaining'), @('_jspService', 'jspService'), @('主 class bytes', 'mainBytes'), @('class 合計 bytes', 'totalBytes'), @('計測状態', 'state'), @('危険度', 'level'))) {
+    foreach ($p in @(@('最大メソッド長', 'max'), @('残り', 'remaining'), @('_jspService', 'jspService'), @('主 class（バイト）', 'mainBytes'), @('class 合計（バイト）', 'totalBytes'), @('測定状態', 'state'), @('危険度', 'level'))) {
         $v = if ($row.ContainsKey($p[0])) { $row[$p[0]] } else { $null }
         if ("$v" -cne "$($u[$p[1]])") { $bad++ }
     }
-    if ($row['原本 bytes'] -ne $item.bytes) { $bad++ }
+    if ($row['原本（バイト）'] -ne $item.bytes) { $bad++ }
 }
 Add-Case 'G-list' "04 の全行（$($t4.Count) 行）が元データと一致し、残り = 65,535 − M" 0 $bad $r.Info.excel
-$wrong = @($t6 | Where-Object { $_.ContainsKey('code_length') -and ($_['残り'] -ne 65535 - $_['code_length'] -or [Math]::Abs($_['使用率'] - $_['code_length'] / 65535) -gt 1e-12) }).Count
+$wrong = @($t6 | Where-Object { $_.ContainsKey('メソッド長（バイト）') -and ($_['残り'] -ne 65535 - $_['メソッド長（バイト）'] -or [Math]::Abs($_['使用率'] - $_['メソッド長（バイト）'] / 65535) -gt 1e-12) }).Count
 Add-Case 'G-derived' '06 の残りと使用率（丸め前の値）を再計算して一致' 0 $wrong
 $lost = @(foreach ($s in $book.Values) { foreach ($c in $s.Values) { if ($c[0] -eq 's' -and $c[1] -match '\?\?') { $c[1] } } })
 Add-Case 'G-names' '日本語のファイル名が ? に化けた値を、どのシートにも出さない' 0 $lost.Count ($lost -join ' / ')
-Add-Case 'G-sheets' '基準の 9 シートと設定比較・対策の 2 シートがそろう' '01_調査概要,02_版間比較,03_優先調査,04_JSP一覧,05_クラス明細,06_メソッド明細,07_取込関係,08_エラー・未測定,09_実行条件,10_設定別比較,11_新版の失敗対策' (@($book.Keys) -join ',')
-$t10 = @(Get-Table $book['10_設定別比較'] 3)
-$t11 = @(Get-Table $book['11_新版の失敗対策'] 3)
+Add-Case 'G-sheets' '基準の 9 シートと、設定の比較・対策・詳細の 3 シートがそろう' '01_調査概要,02_版間比較,03_優先調査,04_JSP一覧,05_クラス明細,06_メソッド明細,07_取込関係,08_エラー・未測定,09_実行条件,10_設定別比較,11_新版の失敗対策,12_設定別の詳細' (@($book.Keys) -join ',')
+$t10 = @(Get-Table $book['10_設定別比較'] '対象の JSP')
+$t11 = @(Get-Table $book['11_新版の失敗対策'] '対象の JSP')
+$t12 = @(Get-Table $book['12_設定別の詳細'] '対象の JSP')
 $variants = '基準,①,②,③,①②,①③,②③,①②③'
-Add-Case 'G-trial-rows' '10 に対象ごとに基準と 7 通りがあり、11 に新版の全失敗を載せる' "$($d.comparisons.Count * 8)/$(@($e.units | Where-Object { $_.state -like '*失敗' }).Count)" "$($t10.Count)/$($t11.Count)"
+Add-Case 'G-trial-rows' '10 は 1 行 1 対象、12 は対象ごとに変更なしと 7 通り、11 は新版の全失敗を載せる' "$($d.comparisons.Count)/$($d.comparisons.Count * 8)/$(@($e.units | Where-Object { $_.state -like '*失敗' }).Count)" "$($t10.Count)/$($t12.Count)/$($t11.Count)"
+$bad = 0
+foreach ($row in $t10) {
+    foreach ($x in @(@('8.1.0', 'old'), @('8.1.9', 'new'))) {
+        foreach ($trial in @($d.settingTrials | Where-Object { $_.lane -eq $x[1] })) {
+            $u = @($trial.units | Where-Object { $_.key -ceq $row['対象の JSP'] })[0]
+            $name = "$($x[0])`n$(if ($trial.variant -eq '基準') { '変更なし' } else { $trial.variant })"
+            $expected = switch ($(if ($u) { $u.state } else { '' })) { '完全測定' { $u.max } '上限超過・コンパイル失敗' { '上限超過' } 'その他の失敗' { 'エラー' } default { '未測定' } }
+            if ("$($row[$name])" -cne "$expected") { $bad++ }
+        }
+    }
+}
+Add-Case 'G-trial-values' '10 の全セルが元データと一致し、失敗は「上限超過」「エラー」と表示する' 0 $bad $r.Info.excel
 foreach ($side in 'old', 'new') {
     $trials = @($d.settingTrials | Where-Object { $_.lane -eq $side })
     Add-Case "E-trials-$side" '各条件を専用の JVM と作業場所で実行する' "$variants/8" "$(($trials.variant) -join ',')/$(@($trials | Where-Object { (Test-Path -LiteralPath $_.log) -and (Test-Path -LiteralPath (Join-Path $r.Info.work ('lane_' + $_.id + '\scratch'))) }).Count)"
@@ -167,18 +180,40 @@ foreach ($side in 'old', 'new') {
     }
     Add-Case "E-effective-$side" 'Jastow の実効値と各設定での全差分を検算。jsp-file 専用のページには適用しない' 0 $bad
 }
-$near = @($t10 | Where-Object { $_['対象パス'] -eq '/limit/near-95.jsp' -and $_['組合せ'] -eq '①' })[0]
-Add-Case 'G-mapped' '① で両版の M が減少。新−旧は同じ条件で計算する' 'True/True/True' "$($near['8.1.0 差 M'] -lt 0)/$($near['8.1.9 差 M'] -lt 0)/$($near['新−旧 M'] -eq ($near['8.1.9 最大 M'] - $near['8.1.0 最大 M']))"
-$over = @($t10 | Where-Object { $_['対象パス'] -eq '/limit/over.jsp' -and $_['組合せ'] -eq '①' })[0]
-$fix = @($t11 | Where-Object { $_['対象パス'] -eq '/limit/over.jsp' })[0]
-$best = @($t10 | Where-Object { $_['対象パス'] -eq '/limit/over.jsp' -and $_['組合せ'] -eq $fix['第一候補'] })[0]
-Add-Case 'G-remedy' '上限超過から回復したら、成功した設定とバイト数、CLI を提示し、測れない差は空欄にする' "成功/False/True/$($best['8.1.9 最大 M'])/True" "$($over['8.1.9 コンパイル'])/$($over.ContainsKey('8.1.9 差 M'))/$($fix['成功した組合せ'] -like '*①*')/$($fix['候補の最大 M'])/$($fix['第一候補の jboss-cli コマンド（基準に追加）'] -like '/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute*')" $fix['成功した組合せ']
+$near = @($t12 | Where-Object { $_['対象の JSP'] -eq '/limit/near-95.jsp' -and $_['設定'] -eq '①' })[0]
+Add-Case 'G-mapped' '① で両版のメソッド長が減る。版の差は同じ設定どうしで計算する' 'True/True/True' "$($near['8.1.0 変更なしとの差'] -lt 0)/$($near['8.1.9 変更なしとの差'] -lt 0)/$($near['版の差（8.1.9 − 8.1.0）'] -eq ($near['8.1.9 最大メソッド長'] - $near['8.1.0 最大メソッド長']))"
+$over = @($t12 | Where-Object { $_['対象の JSP'] -eq '/limit/over.jsp' -and $_['設定'] -eq '①' })[0]
+$row = @($t10 | Where-Object { $_['対象の JSP'] -eq '/limit/over.jsp' })[0]
+$fix = @($t11 | Where-Object { $_['対象の JSP'] -eq '/limit/over.jsp' })[0]
+Add-Case 'G-remedy' '上限超過から成功に変わる設定と、その長さを示し、測れない差は空欄にする' "成功/False/成功に変わる: ①だけ、または ②だけ/直る/○/×/$($row["8.1.9`n$($d.settingSummary.recommended)"])" "$($over['8.1.9 結果'])/$($over.ContainsKey('8.1.9 変更なしとの差'))/$($row['8.1.9 の結果のまとめ'])/$($fix['設定で直るか'])/$($fix['①'])/$($fix['③'])/$($fix["設定後の`nメソッド長"])"
 $syntax = @($d.newVersionRemedies | Where-Object { $_.key -eq '/error/syntax.jsp' })[0]
+$best = @($d.newVersionRemedies | Where-Object { $_.key -eq '/limit/over.jsp' })[0]
 $cmd = '/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute(name=generate-strings-as-char-arrays, value=true)'
-Add-Case 'G-best' '同じ新規失敗数の候補では設定数を優先し、単独で M が最小の②を案内する' "②/$cmd" "$($fix['第一候補'])/$($fix['第一候補の jboss-cli コマンド（基準に追加）'])"
-$jump = @($t10 | Where-Object { $_['対象パス'] -eq '/limit/jump.jsp' -and $_['組合せ'] -eq '基準' })[0]
-Add-Case 'G-trial-version-diff' '10 の版間差が 02 と同じ符号・大きさになる' (@($d.comparisons | Where-Object { $_.key -eq '/limit/jump.jsp' })[0].diffMax) $jump['新−旧 M']
-Add-Case 'G-no-remedy' '7 通りとも構文エラーなら設定を勧めず原因別の対処を示す' '0/True/True' "$($syntax.candidates.Count)/$($null -eq $syntax.commands)/$($syntax.advice -like '*7 通りすべて*記述を直す*')"
+Add-Case 'G-best' '新しい失敗の数が同じ候補では、設定の数が少なく、この JSP が最も短くなる②を案内する' "②/$cmd" "$($best.recommended)/$($best.commands)"
+$jump = @($t10 | Where-Object { $_['対象の JSP'] -eq '/limit/jump.jsp' })[0]
+Add-Case 'G-trial-version-diff' '10 の増減が 02 と同じ符号・大きさになる' (@($d.comparisons | Where-Object { $_.key -eq '/limit/jump.jsp' })[0].diffMax) $jump['8.1.0 からの増減']
+Add-Case 'G-no-remedy' '7 通りとも構文エラーなら設定を勧めず原因別の対処を示す' '0/True/True' "$($syntax.candidates.Count)/$($null -eq $syntax.commands)/$($syntax.advice -like '*7 通りのどの設定でも失敗*記述を直してください*')"
+
+# --- どの設定で成功するか（01 と 11 の結論） ---
+$sum = $d.settingSummary
+$failed = @((Get-Lane $d 'new').units | Where-Object { $_.state -like '*失敗' } | ForEach-Object { $_.key } | Sort-Object)
+$listed = @(@($sum.targets) + @($sum.otherCauses) + @($sum.jspFileOnly) | Sort-Object)
+Add-Case 'G-summary-all' '新版で失敗した全対象を「設定で直る見込みを調べた」「別の原因」「jsp-file 専用」のどれか 1 つに分ける' ($failed -join ',') ($listed -join ',')
+$bad = 0
+foreach ($o in $sum.outcomes) {
+    $trial = @($d.settingTrials | Where-Object { $_.lane -eq 'new' -and $_.variant -eq $o.variant })[0]
+    $state = New-Object System.Collections.Hashtable ([StringComparer]::Ordinal); foreach ($u in $trial.units) { $state[$u.key] = $u.state }
+    $fixed = @($sum.targets | Where-Object { $state[$_] -eq '完全測定' }).Count
+    $broken = @((Get-Lane $d 'new').units | Where-Object { $_.state -eq '完全測定' -and $state[$_.key] -like '*失敗' }).Count
+    if ($o.fixed -ne $fixed -or @($o.newlyFailing).Count -ne $broken) { $bad++ }
+}
+Add-Case 'G-summary-counts' '組み合わせごとの「成功に変わる件数」「新しく失敗する件数」を元データから数え直して一致' '0/一部成功/①/3' "$bad/$($sum.verdict)/$($sum.recommended)/$(@($sum.neverFixed).Count)"
+foreach ($s in '01_調査概要', '11_新版の失敗対策') {
+    $text = ($book[$s].Values | ForEach-Object { $_[1] }) -join ''
+    Add-Case "G-conclusion-$($s.Substring(0, 2))" "結論に、設定の名前と値、成功する件数、残る JSP を書く: $s" 'True/True/True' "$($text -like '*① mapped-file=false を設定すると、8.1.9 で失敗した JSP・共有タグ 6 件のうち 3 件が成功します（実測）。全件が成功する組み合わせはありません。*')/$($text -like '*/limit/new-over.jsp*')/$($text -like '*② generate-strings-as-*char-arrays=true*③ tag-pooling=false*')"
+}
+$text = ($book['11_新版の失敗対策'].Values | ForEach-Object { $_[1] }) -join "`n"
+Add-Case 'G-commands' '11 に①②③の jboss-cli コマンドと reload を載せる' '3/True' "$($text.Split([string[]]@('/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute'), 'None').Count - 1)/$($text -like '*:reload*')"
 $c = @($d.comparisons | Where-Object { $_.key -eq '/limit/new-over.jsp' })[0]
 Add-Case 'E-product-newly' 'ZIP で「8.1.0 で成功 → 8.1.9 でメソッド長超過」' '1/61951/上限超過・コンパイル失敗/差は空欄' "$($c.priority)/$((Get-Unit $d 'old' $c.key).max)/$((Get-Unit $d 'new' $c.key).state)/$(if ($null -eq $c.diffMax) { '差は空欄' } else { $c.diffMax })" $c.reason
 $c = @($d.comparisons | Where-Object { $_.key -eq '/limit/jump.jsp' })[0]

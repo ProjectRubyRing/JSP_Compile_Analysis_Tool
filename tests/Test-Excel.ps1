@@ -46,6 +46,6 @@ foreach ($k in $books.Keys) {
         continue
     }
     if (-not $o.Count) { throw "Excel の確認結果を取得できませんでした（$k、終了コード $LASTEXITCODE）。" }
-    Add-Case "G-excel-$k" "Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 1 枚: $k" 'OK' $(if ($o[-1] -like 'OK:*') { 'OK' } else { ($o | Where-Object { $_ -like 'NG:*' }) -join ' / ' }) ($o[0])
+    Add-Case "G-excel-$k" "Excel で修復なしに開く。全セル Meiryo UI、結合・数式なし、固定・フィルター・A4・印刷見出しあり、概要は 2 枚まで: $k" 'OK' $(if ($o[-1] -like 'OK:*') { 'OK' } else { ($o | Where-Object { $_ -like 'NG:*' }) -join ' / ' }) ($o[0])
 }
 Complete-TestGroup
