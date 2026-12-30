@@ -12,6 +12,7 @@
       ear.war       中に WAR が入った EAR（誤って選んだ場合の試験用）
       container.war jboss-web.xml で servlet-container を指定した WAR（jsp-file と *.jsp の両方から届くページを含む）
       hang.war      コンパイル中に応答しなくなる JSP を含む WAR
+      mappings.war  jsp-file で指定した断片と、追加拡張子・コメント内の文字コード指定
       halt.war      コンパイル中に JVM を終了させる JSP を含む WAR
 .EXAMPLE
     powershell.exe -NoProfile -File tests\New-TestWar.ps1 -OutDir C:\work\wars
@@ -19,7 +20,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$OutDir,
-    [string[]]$Name = @('main', 'patterns', 'steps', 'empty', 'broken', 'hostile', 'ear', 'container', 'hang', 'halt')
+    [string[]]$Name = @('main', 'patterns', 'steps', 'empty', 'broken', 'hostile', 'ear', 'container', 'mappings', 'hang', 'halt')
 )
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -385,6 +386,45 @@ foreach ($n in $Name) {
                 Add-Text $z 'WEB-INF/jboss-web.xml' '<jboss-web xmlns="urn:jboss:jbossweb"><servlet-container>special</servlet-container></jboss-web>'
                 Add-Text $z 'a.jsp' "$Page`n<p>a</p>`n"
                 Add-Text $z 'both.jsp' "$Page`n<p>a</p>`n"
+            }
+        }
+        'mappings' {
+            New-Zip $file {
+                param($z)
+                Add-Text $z 'WEB-INF/web.xml' @'
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.0">
+  <servlet><servlet-name>fragment</servlet-name><jsp-file>/entry.jspf</jsp-file></servlet>
+  <servlet><servlet-name>print</servlet-name><jsp-file>/print.pdf</jsp-file></servlet>
+  <servlet-mapping><servlet-name>fragment</servlet-name><url-pattern>/entry</url-pattern></servlet-mapping>
+  <servlet-mapping><servlet-name>print</servlet-name><url-pattern>/print</url-pattern></servlet-mapping>
+  <jsp-config>
+    <jsp-property-group><url-pattern>/xml.mapped</url-pattern><page-encoding>ISO-8859-1</page-encoding><is-xml>true</is-xml></jsp-property-group>
+    <jsp-property-group><url-pattern>*.mapped</url-pattern><page-encoding>UTF-8</page-encoding></jsp-property-group>
+  </jsp-config>
+</web-app>
+'@
+                $stream = New-Object IO.MemoryStream
+                $jar = New-Object IO.Compression.ZipArchive($stream, 'Create', $true)
+                try {
+                    Add-Text $jar 'META-INF/resources/lib/jar.mapped' "$Page`n<%@ include file='/part.jspf' %>"
+                    Add-Text $jar 'META-INF/resources/entry.jspf' "<%@ include file='hidden.jspf' %>"
+                } finally { $jar.Dispose() }
+                Add-Bytes $z 'WEB-INF/lib/pages.jar' $stream.ToArray()
+                $stream.Dispose()
+                Add-Text $z 'entry.jspf' "$Page`n<p>単独ページ</p>"
+                Add-Text $z 'index.mapped' "<%-- <%@ page pageEncoding='Shift_JIS' %> --%>`n$Page`n<%@ include file='part.jspf' %>"
+                Add-Text $z 'part.jspf' "$Page`n<p>断片</p>"
+                Add-Text $z 'print.pdf' "$Page`n<p>帳票の出力用 JSP</p>"
+                Add-Text $z 'xml.mapped' @'
+<jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+  <!-- <jsp:directive.page pageEncoding="Shift_JIS"/> -->
+  <jsp:directive.page pageEncoding="ISO-8859-1"/>
+  <jsp:text>XML</jsp:text>
+</jsp:root>
+'@
+                Add-Text $z 'WEB-INF/tags/implicit.tld' '<taglib xmlns="https://jakarta.ee/xml/ns/jakartaee" version="3.1"><tlib-version>1.0</tlib-version><short-name>t</short-name></taglib>'
+                Add-Text $z 'WEB-INF/tags/label.tag' '<span>label</span>'
+                foreach ($i in 1..4) { Add-Text $z "use-$i.jsp" "$Page`n$Tags`n<t:label/><t:label/>" }
             }
         }
         'hang' { New-TrapWar $file 'sleep' }

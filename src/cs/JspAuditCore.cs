@@ -126,7 +126,7 @@ namespace JspAudit
         public string Describe()
         {
             return string.Format(CultureInfo.InvariantCulture,
-                "注意 {0}%以上（{3:N0} bytes～）／警告 {1}%以上（{4:N0} bytes～）／危険 {2}%以上（{5:N0} bytes～）",
+                "注意 {0}% 以上（{3:N0} バイト以上）／警告 {1}% 以上（{4:N0} バイト以上）／危険 {2}% 以上（{5:N0} バイト以上）",
                 Notice, Warning, Danger, MinBytes(Notice), MinBytes(Warning), MinBytes(Danger));
         }
     }
@@ -729,13 +729,13 @@ namespace JspAudit
                         throw new InvalidDataException("エントリ長の読取り結果が一致しない: " + Entries[i].Path);
                     }
                 }
+                Inspect();
             }
             catch
             {
-                stream.Dispose();
+                Dispose();
                 throw;
             }
-            Inspect();
         }
 
         public void Dispose()
@@ -924,6 +924,7 @@ namespace JspAudit
         {
             if (path.Length == 0) { return "名前が空"; }
             if (path.IndexOf('\0') >= 0) { return "名前に NUL 文字を含む"; }
+            if (path.IndexOfAny(new char[] { '\t', '\r', '\n' }) >= 0) { return "ファイル名にタブまたは改行を含む"; }
             if (path[0] == '/' || path[0] == '\\') { return "絶対パス"; }
             if (path.Length >= 2 && path[1] == ':' && char.IsLetter(path[0])) { return "ドライブ指定付きの絶対パス"; }
             foreach (string part in path.Split('/', '\\'))
@@ -965,7 +966,8 @@ namespace JspAudit
             using (Stream s = zip.Entries[e.Index].Open())
             using (SHA256 sha = SHA256.Create())
             {
-                byte[] buf = new byte[65536];
+                // 小さな JSP ごとの 64 KB 確保を避け、空ファイルでも宣言長超過を検出できるようにする。
+                byte[] buf = new byte[e.Length >= 65536 ? 65536 : (int)e.Length + 1];
                 long total = 0;
                 int n;
                 while ((n = s.Read(buf, 0, buf.Length)) > 0)
@@ -1031,6 +1033,7 @@ namespace JspAudit
         public string Origin;
         public List<string> Patterns = new List<string>();
         public string PageEncoding;
+        public string IsXml;
         public List<string> Prelude = new List<string>();
         public List<string> Coda = new List<string>();
     }
@@ -1145,8 +1148,8 @@ namespace JspAudit
             {
                 v.EntryCount = a.Entries.Count;
                 v.ReadWar(a, limits, log, cancel);
+                v.Finish(a, limits, cancel);
             }
-            v.Finish();
             return v;
         }
 
@@ -1503,6 +1506,7 @@ namespace JspAudit
                     foreach (XmlElement x in Children(p, "include-prelude")) { g.Prelude.Add(x.InnerText.Trim()); }
                     foreach (XmlElement x in Children(p, "include-coda")) { g.Coda.Add(x.InnerText.Trim()); }
                     g.PageEncoding = Text(p, "page-encoding");
+                    g.IsXml = Text(p, "is-xml");
                     Web.Groups.Add(g);
                 }
             }
@@ -1588,16 +1592,18 @@ namespace JspAudit
 
         // ---- 分類 ----
 
-        public static bool Matches(string pattern, string path)
+        public static bool Matches(string pattern, string path) { return MatchPriority(pattern, path) > 0; }
+
+        // 推定エンジンの WebXml.find と同じく、完全一致、長いパス、拡張子の順で設定を選ぶ。
+        private static int MatchPriority(string pattern, string path)
         {
-            if (pattern == path) { return true; }
+            if (pattern == path) { return int.MaxValue; }
             if (pattern.EndsWith("/*", StringComparison.Ordinal))
             {
                 string dir = pattern.Substring(0, pattern.Length - 1);
-                return path.StartsWith(dir, StringComparison.Ordinal);
+                return path.StartsWith(dir, StringComparison.Ordinal) ? pattern.Length : 0;
             }
-            if (pattern.StartsWith("*.", StringComparison.Ordinal)) { return path.EndsWith(pattern.Substring(1), StringComparison.Ordinal); }
-            return false;
+            return pattern.StartsWith("*.", StringComparison.Ordinal) && path.EndsWith(pattern.Substring(1), StringComparison.Ordinal) ? 1 : 0;
         }
 
         /// <summary>JSP サーブレットに割り当てられる URL パターンと、その根拠。</summary>
@@ -1616,9 +1622,11 @@ namespace JspAudit
             return r;
         }
 
-        private void Finish()
+        private void Finish(Archive war, ArchiveLimits limits, CancellationToken cancel)
         {
             List<KeyValuePair<string, string>> extra = ExtraMappings();
+            // web-fragment.xml もすべて読んでから、追加マッピングに該当するファイルだけを読み込む。
+            if (extra.Count != 0 || Web.JspFiles.Count != 0) { ReadMapped(war, limits, extra, cancel); }
             foreach (SourceItem s in Items)
             {
                 if (s.UnitReason != null) { continue; }
@@ -1632,30 +1640,14 @@ namespace JspAudit
                     {
                         if (Matches(m.Key, s.WebPath)) { s.IsPage = true; s.UnitReason = m.Value; break; }
                     }
-                    if (!s.IsPage) { s.UnitReason = "対象外: 単独翻訳の対象にならない断片（取込元の親ページで計測）"; }
-                }
-            }
-            foreach (KeyValuePair<string, ArchiveEntry> f in knownFiles)
-            {
-                string reason = null;
-                string servlet;
-                if (Web.JspFiles.TryGetValue(f.Key, out servlet)) { reason = "web.xml の jsp-file（servlet-name " + servlet + "）"; }
-                else
-                {
-                    foreach (KeyValuePair<string, string> m in extra)
+                    string servlet;
+                    if (!s.IsPage && Web.JspFiles.TryGetValue(s.WebPath, out servlet))
                     {
-                        if (m.Key != "/*" && !f.Key.StartsWith("/WEB-INF/", StringComparison.Ordinal) && !f.Key.StartsWith("/META-INF/", StringComparison.Ordinal)
-                            && Matches(m.Key, f.Key) && !BinaryAssets.Contains(Extension(f.Key))) { reason = m.Value; break; }
+                        s.IsPage = true;
+                        s.JspFileServlet = servlet;
+                        s.UnitReason = "web.xml の jsp-file（servlet-name " + servlet + "）。Jastow の既定値とこの servlet の init-param で翻訳します。";
                     }
-                }
-                if (reason == null) { continue; }
-                SourceItem s = AddItem("WAR", f.Value, f.Key, null);
-                s.IsPage = true;
-                s.UnitReason = reason;
-                if (servlet != null && !extra.Exists(delegate(KeyValuePair<string, string> m) { return Matches(m.Key, s.WebPath); }))
-                {
-                    s.JspFileServlet = servlet;
-                    s.UnitReason += "。EAP はサーバーの JSP 設定を適用せず、Jastow の既定値とこの servlet の init-param で翻訳する（同じ条件で測定）";
+                    if (!s.IsPage) { s.UnitReason = "対象外: 単独翻訳の対象にならない断片（取込元の親ページで計測）"; }
                 }
             }
             foreach (string j in Web.JspFiles.Keys)
@@ -1673,20 +1665,71 @@ namespace JspAudit
             for (int i = 0; i < Items.Count; i++) { Items[i].Id = "S" + (i + 1).ToString("D5", CultureInfo.InvariantCulture); }
         }
 
+        private void ReadMapped(Archive war, ArchiveLimits limits, List<KeyValuePair<string, string>> extra, CancellationToken cancel)
+        {
+            Dictionary<string, List<string[]>> selected = new Dictionary<string, List<string[]>>(StringComparer.Ordinal);
+            Dictionary<string, string> jars = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (string[] resource in Resources)
+            {
+                string path = resource[0];
+                string container = resource[3];
+                if (container == "WAR" && path.StartsWith("/WEB-INF/lib/", StringComparison.Ordinal) && IsLib(path.Substring(1))) { jars[path.Substring(1)] = resource[1]; }
+                if (!knownFiles.ContainsKey(path)) { continue; }
+                if (!Web.JspFiles.ContainsKey(path))
+                {
+                    if (path.StartsWith("/WEB-INF/", StringComparison.Ordinal) || path.StartsWith("/META-INF/", StringComparison.Ordinal)
+                        || BinaryAssets.Contains(Extension(path)) || !extra.Exists(delegate(KeyValuePair<string, string> m) { return m.Key != "/*" && Matches(m.Key, path); })) { continue; }
+                }
+                List<string[]> paths;
+                if (!selected.TryGetValue(container, out paths)) { selected[container] = paths = new List<string[]>(); }
+                paths.Add(resource);
+            }
+            foreach (KeyValuePair<string, List<string[]>> group in selected)
+            {
+                // JAR は棚卸しだけの場合も作業用の複製を読む。コンパイル時は展開済みのファイルを再利用する。
+                bool readJar = group.Key != "WAR" && group.Value.Exists(delegate(string[] r) { return knownFiles[r[0]].Physical == null; });
+                using (Archive jar = readJar ? new Archive(jars[group.Key], limits) : null)
+                {
+                    foreach (string[] resource in group.Value)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        string path = resource[0];
+                        ArchiveEntry entry = knownFiles[path];
+                        try
+                        {
+                            byte[] content = entry.Physical != null ? File.ReadAllBytes(entry.Physical) : (jar ?? war).ReadAll(entry);
+                            if (Extracted && entry.Physical == null)
+                            {
+                                // 拡張子で展開を省いたファイルも、jsp-file で明示されたときは翻訳側に渡す。
+                                resource[1] = entry.Physical = NextFile("r", entry.Path);
+                                WriteFile(entry.Physical, content, entry.Time);
+                            }
+                            AddItem(group.Key, entry, path, content);
+                            knownFiles.Remove(path);
+                        }
+                        catch (InvalidDataException ex) { Problem("棚卸し", path, "読み取れない: " + ex.Message, "WAR と格納元の JAR を確認してください。"); }
+                    }
+                }
+            }
+        }
+
         private void ScanPassive()
         {
             foreach (KeyValuePair<SourceItem, byte[]> p in scans)
             {
                 SourceItem s = p.Key;
-                string fallback = null;
+                if (s.HiddenBy != null) { continue; }
+                string fallback = null, isXml = null;
+                int encodingPriority = 0, xmlPriority = 0;
                 if (s.WebPath != null)
                 {
                     foreach (PropertyGroup g in Web.Groups)
                     {
-                        bool hit = false;
-                        foreach (string u in g.Patterns) { hit |= Matches(u, s.WebPath); }
-                        if (!hit) { continue; }
-                        if (g.PageEncoding != null) { fallback = g.PageEncoding; }
+                        int priority = 0;
+                        foreach (string u in g.Patterns) { priority = Math.Max(priority, MatchPriority(u, s.WebPath)); }
+                        if (priority == 0) { continue; }
+                        if (g.PageEncoding != null && priority > encodingPriority) { fallback = g.PageEncoding; encodingPriority = priority; }
+                        if (g.IsXml != null && priority > xmlPriority) { isXml = g.IsXml; xmlPriority = priority; }
                         if (s.IsPage)
                         {
                             foreach (string x in g.Prelude) { AddPassive(s, IncludeRel.Prelude, x, null, g.Origin + " の include-prelude"); }
@@ -1695,7 +1738,8 @@ namespace JspAudit
                     }
                 }
                 s.ConfigEncoding = fallback;
-                JspScanner j = JspScanner.Scan(p.Value, fallback, s.Kind == "JSPX" || s.Kind.Contains("TAGX"));
+                bool xml = s.Kind == "JSPX" || s.Kind.Contains("TAGX") || string.Equals(isXml, "true", StringComparison.OrdinalIgnoreCase);
+                JspScanner j = JspScanner.Scan(p.Value, fallback, xml);
                 s.Bom = j.Bom;
                 s.DeclaredEncoding = j.DeclaredEncoding;
                 foreach (JspScanner.Found f in j.Items)
@@ -1742,38 +1786,90 @@ namespace JspAudit
         private void FindCycles()
         {
             Dictionary<string, List<IncludeRel>> edges = new Dictionary<string, List<IncludeRel>>(StringComparer.Ordinal);
+            Dictionary<string, List<string>> parents = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (IncludeRel r in Passive)
             {
                 if (r.Kind != IncludeRel.Static || r.Child == null) { continue; }
-                List<IncludeRel> l;
-                if (!edges.TryGetValue(r.Parent, out l)) { edges[r.Parent] = l = new List<IncludeRel>(); }
-                l.Add(r);
+                List<IncludeRel> next;
+                if (!edges.TryGetValue(r.Parent, out next)) { edges[r.Parent] = next = new List<IncludeRel>(); }
+                next.Add(r);
+                List<string> prev;
+                if (!parents.TryGetValue(r.Child, out prev)) { parents[r.Child] = prev = new List<string>(); }
+                prev.Add(r.Parent);
             }
-            foreach (string start in new List<string>(edges.Keys)) { Walk(start, edges, new List<string>(), new HashSet<string>(StringComparer.Ordinal), start); }
-        }
 
-        private void Walk(string at, Dictionary<string, List<IncludeRel>> edges, List<string> path, HashSet<string> done, string start)
-        {
-            int seen = path.IndexOf(at);
-            if (seen >= 0)
+            // 逆向き、順向きの順に深さ優先探索し、強連結成分を参照先から確定する。
+            // 深い include でも再帰せず、共有断片を起点ごとにたどり直さない。
+            List<string> order = new List<string>();
+            Dictionary<string, int> index = new Dictionary<string, int>(StringComparer.Ordinal);
+            Stack<string> stack = new Stack<string>();
+            foreach (string root in edges.Keys)
             {
-                List<string> loop = path.GetRange(seen, path.Count - seen);
-                loop.Add(at);
-                if (!cycles.ContainsKey(start)) { cycles[start] = string.Join(" → ", loop.ToArray()); }
-                return;
-            }
-            if (!done.Add(at)) { return; }
-            path.Add(at);
-            List<IncludeRel> l;
-            if (edges.TryGetValue(at, out l))
-            {
-                foreach (IncludeRel r in l)
+                if (index.ContainsKey(root)) { continue; }
+                stack.Push(root);
+                index[root] = 0;
+                while (stack.Count > 0)
                 {
-                    if (path.Contains(r.Child)) { r.Resolution = "循環（" + r.Child + " に戻る）"; }
-                    Walk(r.Child, edges, path, done, start);
+                    string key = stack.Peek();
+                    List<string> prev;
+                    int i = index[key];
+                    if (!parents.TryGetValue(key, out prev) || i == prev.Count) { order.Add(stack.Pop()); continue; }
+                    index[key] = i + 1;
+                    string parent = prev[i];
+                    if (index.ContainsKey(parent)) { continue; }
+                    index[parent] = 0;
+                    stack.Push(parent);
                 }
             }
-            path.RemoveAt(path.Count - 1);
+
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> component = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = order.Count - 1; i >= 0; i--)
+            {
+                string root = order[i];
+                if (!seen.Add(root)) { continue; }
+                stack.Push(root);
+                component.Clear();
+                string route = null;
+                while (stack.Count > 0)
+                {
+                    string key = stack.Pop();
+                    component.Add(key);
+                    foreach (IncludeRel r in edges[key])
+                    {
+                        if (edges.ContainsKey(r.Child) && seen.Add(r.Child)) { stack.Push(r.Child); }
+                        else if (route == null) { cycles.TryGetValue(r.Child, out route); }
+                    }
+                }
+                bool cyclic = false;
+                foreach (string key in component)
+                {
+                    foreach (IncludeRel r in edges[key])
+                    {
+                        if (!component.Contains(r.Child)) { continue; }
+                        r.Resolution = "循環（" + r.Child + " に戻る）";
+                        cyclic = true;
+                    }
+                }
+                if (cyclic) { route = CyclePath(root, component, edges); }
+                if (route != null) { foreach (string key in component) { cycles[key] = route; } }
+            }
+        }
+
+        // 同じ成分内のどのページからも到達できる循環経路を一つだけ保存する。
+        private static string CyclePath(string key, HashSet<string> component, Dictionary<string, List<IncludeRel>> edges)
+        {
+            Dictionary<string, int> positions = new Dictionary<string, int>(StringComparer.Ordinal);
+            List<string> path = new List<string>();
+            int start;
+            while (!positions.TryGetValue(key, out start))
+            {
+                positions[key] = path.Count;
+                path.Add(key);
+                key = edges[key].Find(delegate(IncludeRel r) { return component.Contains(r.Child); }).Child;
+            }
+            path.Add(key);
+            return string.Join(" → ", path.ToArray(), start, path.Count - start);
         }
 
         public void WriteResources(string tsv)
@@ -1839,7 +1935,7 @@ namespace JspAudit
             }
             s.UsedEncoding = enc.WebName;
             s.text = enc.GetString(bytes, skip, bytes.Length - skip);
-            s.Run();
+            s.Run(false);
             s.text = null;
             return s;
         }
@@ -1868,8 +1964,9 @@ namespace JspAudit
         {
             if (xml)
             {
-                int p = head.IndexOf("<?xml", StringComparison.Ordinal);
-                if (p >= 0)
+                int p = 0;
+                while (p < head.Length && char.IsWhiteSpace(head[p])) { p++; }
+                if (p + 5 < head.Length && string.CompareOrdinal(head, p, "<?xml", 0, 5) == 0 && char.IsWhiteSpace(head[p + 5]))
                 {
                     int e = head.IndexOf("?>", p, StringComparison.Ordinal);
                     if (e > 0)
@@ -1879,27 +1976,24 @@ namespace JspAudit
                     }
                 }
             }
-            int at = 0;
-            string fromContentType = null;
-            while (true)
-            {
-                int a = head.IndexOf("<%@", at, StringComparison.Ordinal);
-                int b = head.IndexOf("<jsp:directive.", at, StringComparison.Ordinal);
-                if (a < 0 && b < 0) { return fromContentType; }
-                int start = a < 0 ? b : (b < 0 ? a : Math.Min(a, b));
-                int end = head.IndexOf(start == a ? "%>" : ">", start, StringComparison.Ordinal);
-                if (end < 0) { return fromContentType; }
-                string d = head.Substring(start, end - start);
-                string pe = Attribute(d, "pageEncoding");
-                if (pe != null) { return pe; }
-                string ct = Attribute(d, "contentType");
-                if (ct != null && fromContentType == null)
-                {
-                    int cs = ct.IndexOf("charset=", StringComparison.OrdinalIgnoreCase);
-                    if (cs >= 0) { fromContentType = ct.Substring(cs + 8).Trim(' ', '"', '\'', ';'); }
-                }
-                at = end;
-            }
+            if (head.IndexOf("pageEncoding", StringComparison.Ordinal) < 0 && head.IndexOf("contentType", StringComparison.Ordinal) < 0) { return null; }
+            // 本文を復号する前も、通常の走査と同じ規則でコメント・スクリプトレットを読み飛ばす。
+            JspScanner probe = new JspScanner { text = head, IsXml = xml };
+            probe.Run(true);
+            return probe.DeclaredEncoding;
+        }
+
+        private bool ReadEncoding(string body)
+        {
+            string b = body.TrimStart();
+            if (!b.StartsWith("page", StringComparison.Ordinal) && !b.StartsWith("tag", StringComparison.Ordinal)) { return false; }
+            string pe = Attribute(b, "pageEncoding");
+            if (pe != null) { DeclaredEncoding = pe.Trim(); return true; }
+            string ct = Attribute(b, "contentType");
+            if (ct == null || DeclaredEncoding != null) { return false; }
+            Match cs = Regex.Match(ct, @"(?:^|;)\s*charset\s*=\s*([^;\s]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (cs.Success) { DeclaredEncoding = cs.Groups[1].Value.Trim('"', '\''); }
+            return false;
         }
 
         /// <summary>タグの文字列から属性値を取り出す。名前の直前が空白で、= と引用符が続くものだけを見る。</summary>
@@ -1925,11 +2019,15 @@ namespace JspAudit
 
         private int LineAt(int pos)
         {
-            for (; counted < pos; counted++) { if (text[counted] == '\n') { line++; } }
+            for (; counted < pos; counted++)
+            {
+                char c = text[counted];
+                if (c == '\r' || (c == '\n' && (counted == 0 || text[counted - 1] != '\r'))) { line++; }
+            }
             return line;
         }
 
-        private void Run()
+        private void Run(bool encodingOnly)
         {
             line = 1;
             counted = 0;
@@ -1945,7 +2043,9 @@ namespace JspAudit
                 {
                     int e = text.IndexOf("%>", p, StringComparison.Ordinal);
                     if (e < 0) { return; }
-                    Directive(text.Substring(p + 3, e - p - 3), p);
+                    string body = text.Substring(p + 3, e - p - 3);
+                    if (!encodingOnly) { Directive(body, p); }
+                    else if (ReadEncoding(body)) { return; }
                     i = e + 2;
                     continue;
                 }
@@ -1953,7 +2053,12 @@ namespace JspAudit
                 if (At(p, "<jsp:"))
                 {
                     int e = TagEnd(p);
-                    Action(text.Substring(p, e - p), p);
+                    if (!encodingOnly) { Action(text.Substring(p, e - p), p); }
+                    else if (At(p, "<jsp:directive."))
+                    {
+                        int start = p + "<jsp:directive.".Length;
+                        if (ReadEncoding(text.Substring(start, e - start))) { return; }
+                    }
                     i = e;
                     continue;
                 }
@@ -2233,12 +2338,15 @@ namespace JspAudit
             {
                 int x = b[i];
                 if (x < 0x80 && x != 0) { s.Append((char)x); i++; }
-                else if ((x & 0xE0) == 0xC0 && i + 1 < end && (b[i + 1] & 0xC0) == 0x80)
+                // 短く表せる文字を長く符号化できるのは、NUL を C0 80 で表す場合だけ。
+                else if ((x & 0xE0) == 0xC0 && i + 1 < end && (b[i + 1] & 0xC0) == 0x80
+                    && (x >= 0xC2 || (x == 0xC0 && b[i + 1] == 0x80)))
                 {
                     s.Append((char)(((x & 0x1F) << 6) | (b[i + 1] & 0x3F)));
                     i += 2;
                 }
-                else if ((x & 0xF0) == 0xE0 && i + 2 < end && (b[i + 1] & 0xC0) == 0x80 && (b[i + 2] & 0xC0) == 0x80)
+                else if ((x & 0xF0) == 0xE0 && i + 2 < end && (b[i + 1] & 0xC0) == 0x80 && (b[i + 2] & 0xC0) == 0x80
+                    && (x != 0xE0 || b[i + 1] >= 0xA0))
                 {
                     s.Append((char)(((x & 0x0F) << 12) | ((b[i + 1] & 0x3F) << 6) | (b[i + 2] & 0x3F)));
                     i += 3;
@@ -2316,9 +2424,11 @@ namespace JspAudit
                 if (name == "LineNumberTable")
                 {
                     int lines = U2("line_number_table_length");
+                    if (len != 2 + 4 * lines) { throw new ClassFormatException("LineNumberTable の長さと行数が一致しない: " + m.Name); }
                     for (int k = 0; k < lines; k++)
                     {
                         int start = U2("start_pc");
+                        if (start >= length) { throw new ClassFormatException("LineNumberTable の start_pc がメソッドの範囲外: " + m.Name); }
                         m.Lines.Add(new KeyValuePair<int, int>(start, U2("line_number")));
                     }
                 }
@@ -2381,6 +2491,7 @@ namespace JspAudit
             public int Repeat;
             public int OutputStart;
             public int Increment;
+            public long Length { get { return (long)Repeat * Math.Max(1, Increment); } }
         }
 
         public string OutputFile;
@@ -2495,7 +2606,7 @@ namespace JspAudit
                 right = right.Substring(0, comma);
             }
             r.File = file;
-            return Num(right, out r.OutputStart);
+            return Num(right, out r.OutputStart) && r.Repeat > 0 && (long)r.InputStart + r.Repeat - 1 <= int.MaxValue;
         }
 
         private static bool Num(string s, out int v)
@@ -2508,11 +2619,11 @@ namespace JspAudit
         {
             file = null;
             line = 0;
-            int best = int.MaxValue;
+            long best = long.MaxValue;
             foreach (Range r in ranges)
             {
                 int inc = Math.Max(1, r.Increment);
-                int length = r.Repeat * inc;
+                long length = r.Length;
                 if (javaLine < r.OutputStart || javaLine >= r.OutputStart + length || length >= best) { continue; }
                 string f;
                 if (!Files.TryGetValue(r.File, out f)) { continue; }
@@ -2529,32 +2640,56 @@ namespace JspAudit
         /// 生成 Java の行 → 元の位置の表。終了タグの処理のように SMAP に載らない行は、直前に対応が取れた行の続きとみなす。
         /// 最初の対応より前と最後の対応より後（ページの前処理・後処理）は、対応なしのまま残す。
         /// </summary>
-        private KeyValuePair<string, int>[] Table()
+        private KeyValuePair<string, int>[] Table(int maxLine, bool fillGaps)
         {
-            int first = int.MaxValue;
+            // SMAP は外部入力。宣言された行番号を配列長に使わず、実際に参照する行までに限る。
             int last = 0;
             foreach (Range r in ranges)
             {
-                first = Math.Min(first, r.OutputStart);
-                last = Math.Max(last, r.OutputStart + r.Repeat * Math.Max(1, r.Increment) - 1);
+                if (Files.ContainsKey(r.File))
+                {
+                    last = Math.Max(last, (int)Math.Min(maxLine, r.OutputStart + r.Length - 1));
+                }
             }
             KeyValuePair<string, int>[] t = new KeyValuePair<string, int>[last + 1];
-            int[] best = new int[last + 1];
+            long[] best = new long[last + 1];
             foreach (Range r in ranges)
             {
                 string f;
-                if (!Files.TryGetValue(r.File, out f)) { continue; }
+                if (r.OutputStart > last || !Files.TryGetValue(r.File, out f)) { continue; }
                 int inc = Math.Max(1, r.Increment);
-                int length = r.Repeat * inc;
-                for (int k = 0; k < length; k++)
+                long length = r.Length;
+                int end = (int)Math.Min(last, r.OutputStart + length - 1);
+                for (int j = r.OutputStart; j <= end; j++)
                 {
-                    int j = r.OutputStart + k;
-                    // 複数の範囲が重なるときは、最も狭い範囲（より内側の要素）を採る
-                    if (t[j].Key == null || length < best[j]) { t[j] = new KeyValuePair<string, int>(f, r.InputStart + k / inc); best[j] = length; }
+                    if (t[j].Key == null || length < best[j])
+                    {
+                        t[j] = new KeyValuePair<string, int>(f, r.InputStart + (j - r.OutputStart) / inc);
+                        best[j] = length;
+                    }
                 }
             }
-            for (int j = first + 1; j <= last; j++) { if (t[j].Key == null) { t[j] = t[j - 1]; } }
+            if (fillGaps)
+            {
+                for (int j = 1; j <= last; j++) { if (t[j].Key == null) { t[j] = t[j - 1]; } }
+            }
             return t;
+        }
+
+        /// <summary>生成 Java の行数を取込元別に数える。SMAP に対応のない行は含めない。</summary>
+        internal Dictionary<string, int> CountLines(int total)
+        {
+            Dictionary<string, int> count = new Dictionary<string, int>(StringComparer.Ordinal);
+            KeyValuePair<string, int>[] table = Table(total, false);
+            for (int i = 1; i < table.Length; i++)
+            {
+                string f = table[i].Key;
+                if (f == null) { continue; }
+                int n;
+                count.TryGetValue(f, out n);
+                count[f] = n + 1;
+            }
+            return count;
         }
 
         /// <summary>
@@ -2565,7 +2700,9 @@ namespace JspAudit
         {
             Dictionary<string, Contribution> by = new Dictionary<string, Contribution>(StringComparer.Ordinal);
             if (!m.CodeLength.HasValue || map == null || map.ranges.Count == 0) { return new List<Contribution>(); }
-            KeyValuePair<string, int>[] table = map.Table();
+            int maxLine = 0;
+            foreach (KeyValuePair<int, int> item in m.Lines) { maxLine = Math.Max(maxLine, item.Value); }
+            KeyValuePair<string, int>[] table = map.Table(maxLine, true);
             List<KeyValuePair<int, int>> t = new List<KeyValuePair<int, int>>(m.Lines);
             t.Sort(delegate(KeyValuePair<int, int> a, KeyValuePair<int, int> b) { return a.Key.CompareTo(b.Key); });
             long pos = 0;
@@ -3820,7 +3957,7 @@ namespace JspAudit
         {
             using (Process x = new Process())
             {
-                x.StartInfo = JvmProcess.StartInfo(java.Exe, dir, "-XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8 -m jdk.compiler/com.sun.tools.javac.Main @args.txt");
+                x.StartInfo = JvmProcess.StartInfo(java.Exe, dir, "-XX:-UsePerfData -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8 -m jdk.compiler/com.sun.tools.javac.Main @args.txt");
                 StringBuilder b = new StringBuilder();
                 x.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) { lock (b) { b.AppendLine(e.Data); } } };
                 x.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { };
@@ -4114,7 +4251,7 @@ namespace JspAudit
             {
                 using (Process x = new Process())
                 {
-                    x.StartInfo = JvmProcess.StartInfo(j.Exe, dir, "-XshowSettings:properties -version");
+                    x.StartInfo = JvmProcess.StartInfo(j.Exe, dir, "-XX:-UsePerfData -XshowSettings:properties -version");
                     StringBuilder b = new StringBuilder();
                     x.ErrorDataReceived += delegate(object s, DataReceivedEventArgs a) { if (a.Data != null) { lock (b) { b.AppendLine(a.Data); } } };
                     x.OutputDataReceived += delegate(object s, DataReceivedEventArgs a) { };
@@ -4310,6 +4447,7 @@ namespace JspAudit
                 foreach (string q in queue) { if (suspects.Contains(q)) { batch.Add(q); break; } }
                 bool solo = batch.Count == 1;
                 if (!solo) { batch.AddRange(queue); }
+                timedOut = null;
                 JvmProcess jvm = Launch(batch, solo ? 1 : run.Options.Threads);
                 List<string> open;
                 lock (gate) { open = new List<string>(active.Keys); active.Clear(); }
@@ -4321,12 +4459,11 @@ namespace JspAudit
                     foreach (string q in queue) { lane.Units[q].Detail = "エンジンの読込み失敗のため未測定"; }
                     break;
                 }
-                if (jvm.Stopped && timedOut != null)
+                if (jvm.Stopped && timedOut != null && !finished.Contains(timedOut))
                 {
                     Abort(timedOut, "コンパイルが " + run.Options.UnitTimeoutSeconds + " 秒以内に終わらないため打ち切った");
-                    timedOut = null;
                 }
-                else if (jvm.ExitCode != 0)
+                else if (!jvm.Stopped && jvm.ExitCode != 0)
                 {
                     string why = jvm.ExitCode == 5 ? "メモリ不足（OutOfMemoryError）で JVM を終了した" : "JVM が異常終了した（終了コード " + jvm.ExitCode + "）";
                     lane.Warnings.Add(why + "。残りの JSP は JVM を起動し直して続行");
@@ -4335,7 +4472,9 @@ namespace JspAudit
                     else { foreach (string o in open) { suspects.Add(o); } }
                 }
                 queue.RemoveAll(delegate(string q) { return finished.Contains(q); });
-                if (finished.Count == before && suspects.Count == 0)
+                // 隔離実行が終わったページを残すと、後続の JVM が無応答でも再起動を繰り返す。
+                suspects.RemoveWhere(delegate(string q) { return finished.Contains(q); });
+                if (finished.Count == before && (solo || suspects.Count == 0))
                 {
                     lane.Status = "失敗";
                     lane.StatusReason = "JVM が 1 件も処理せずに終了した（終了コード " + jvm.ExitCode + "）: " + LastError();
@@ -4637,7 +4776,7 @@ namespace JspAudit
                 d.JavaLine = Positive(Json.Int(x, "javaLine"));
                 d.JspFile = Json.Str(x, "jsp");
                 d.JspLine = Positive(Json.Int(x, "jspLine"));
-                if (d.JspLine.HasValue) { d.LineBasis = lane.Kind == Lane.Estimate ? "憶測モードが構文木の行範囲から対応付け" : (Json.Str(x, "src") == "ecj" ? "Jastow が構文木の行範囲から対応付け" : "Jastow の診断に記載"); }
+                if (d.JspLine.HasValue) { d.LineBasis = lane.Kind == Lane.Estimate ? "推定時に JSP の構文木から特定" : (Json.Str(x, "src") == "ecj" ? "Jastow が構文木の行範囲から対応付け" : "Jastow の診断に記載"); }
                 string type = Json.Str(x, "type");
                 if (string.IsNullOrEmpty(d.Message) || d.Message == "null") { d.Message = type ?? "メッセージなし"; }
                 Classifier.Apply(d, Json.Str(x, "src"), type);
@@ -4704,20 +4843,11 @@ namespace JspAudit
             if (map == null) { return; }
             int total = 0;
             using (StreamReader r = new StreamReader(u.JavaPath)) { while (r.ReadLine() != null) { total++; } }
-            Dictionary<string, int> count = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int i = 1; i <= total; i++)
-            {
-                string f;
-                int l;
-                if (!map.Find(i, out f, out l)) { continue; }
-                int n;
-                count.TryGetValue(f, out n);
-                count[f] = n + 1;
-            }
+            Dictionary<string, int> count = map.CountLines(total);
             foreach (IncludeRel r in u.Includes)
             {
                 int n;
-                if (r.Child != null && count.TryGetValue(r.Child, out n)) { r.Note = "生成 Java のうちこの取込元に対応する行: " + n.ToString("N0", CultureInfo.InvariantCulture) + " 行（bytes ではない）"; }
+                if (r.Child != null && count.TryGetValue(r.Child, out n)) { r.Note = "生成 Java のうち、この取込元に対応するのは " + n.ToString("N0", CultureInfo.InvariantCulture) + " 行です（参考値）。"; }
             }
             List<KeyValuePair<string, int>> top = new List<KeyValuePair<string, int>>(count);
             top.Sort(delegate(KeyValuePair<string, int> a, KeyValuePair<string, int> b) { return b.Value.CompareTo(a.Value); });
@@ -4963,7 +5093,7 @@ namespace JspAudit
                 return;
             }
             u.State = u.Max.HasValue ? State.Partial : State.NotMeasured;
-            u.Detail = (u.Max.HasValue ? "観測できた範囲の最大値: " : "") + string.Join("／", gaps.ToArray());
+            u.Detail = (u.Max.HasValue ? "読み取れたクラスの最大値です。部分測定の理由　" : "") + string.Join("／", gaps.ToArray());
             string level = u.Max.HasValue ? t.Judge(u.Max.Value) : Level.Unknown;
             u.Level = level == Level.Normal ? Level.Unknown : level;
         }
@@ -5394,6 +5524,7 @@ namespace JspAudit
                 string l;
                 while ((l = r.ReadLine()) != null)
                 {
+                    run.CheckCancelled();
                     Match v = Product.Match(l);
                     if (v.Success) { versions.Add(EapInfo.Normalize(v.Groups[1].Value)); }
                     Match st = Stamp.Match(l);
@@ -5411,8 +5542,14 @@ namespace JspAudit
                         open.LaneId = lane.Id;
                         open.Phase = "コンパイル（取り込んだログ）";
                         open.LogPath = input.Log;
-                        if (a.Success) { open.JspLine = int.Parse(a.Groups[1].Value, CultureInfo.InvariantCulture); open.JspFile = a.Groups[2].Value.Trim(); open.LineBasis = "ログの記載"; }
-                        else { open.JavaLine = int.Parse(b.Groups[1].Value, CultureInfo.InvariantCulture); }
+                        int number;
+                        if (!int.TryParse((a.Success ? a : b).Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out number) || number <= 0)
+                        {
+                            open.LineBasis = "ログの行番号が範囲外のため、行は特定できません。";
+                        }
+                        else if (a.Success) { open.JspLine = number; open.LineBasis = "ログの記載"; }
+                        else { open.JavaLine = number; }
+                        if (a.Success) { open.JspFile = a.Groups[2].Value.Trim(); }
                         continue;
                     }
                     if (open != null && l.Trim().Length > 0)
@@ -5439,16 +5576,17 @@ namespace JspAudit
         {
             SourceItem page = d.JspFile != null ? run.War.FindWeb(d.JspFile) : null;
             string basis = "ログの JSP ファイル名";
-            if ((page == null || !page.IsPage) && uri != null)
+            // 断片だけでは翻訳単位を特定できない。要求 URI からも分からなければ個別の診断として残す。
+            if (page != null && !page.IsPage) { page = null; }
+            if (page == null && uri != null)
             {
                 // 要求 URI は「/コンテキスト/パス」。WAR 内のページのうち、最も長く後方一致するものを選ぶ
                 string path = uri.Split('?', ';')[0];
-                SourceItem best = null;
-                foreach (SourceItem s in run.War.Items)
+                for (int slash = path.IndexOf('/'); slash >= 0; slash = path.IndexOf('/', slash + 1))
                 {
-                    if (s.IsPage && path.EndsWith(s.WebPath, StringComparison.Ordinal) && (best == null || s.WebPath.Length > best.WebPath.Length)) { best = s; }
+                    SourceItem match = run.War.FindWeb(path.Substring(slash));
+                    if (match != null && match.IsPage) { page = match; break; }
                 }
-                page = best;
                 basis = "ログの要求 URI " + uri + "（動的 include 先の失敗なら別のページの可能性がある）";
             }
             Classifier.Apply(d, d.Id == null ? "log" : "ecj", null);
@@ -5789,7 +5927,7 @@ namespace JspAudit
         {
             if (l.Kind == Lane.Existing) { return "指定された生成物の中に、この JSP に対応すると確認できた class がない"; }
             if (!l.Requested) { return l.StatusReason ?? l.Status; }
-            if (!run.Options.Compile) { return "コンパイルを許可していない。必要条件: WAR を信頼する指定と JDK 21、または既存 class の取込"; }
+            if (!run.Options.Compile) { return "コンパイルは実行していません。信頼できる WAR と JDK 17 以上（推奨 21）を指定するか、既存の class を取り込んでください。"; }
             if (s.IsTag)
             {
                 if (!Used(s.Key) && l.Status == "完了") { u.State = State.Excluded; return "どのページからも参照されていないため、コンパイルされない"; }
@@ -5879,7 +6017,7 @@ namespace JspAudit
 
         private static string Blocker(UnitResult u, Lane lane, string side)
         {
-            if (u == null || u.State == State.NotMeasured) { return side + "は" + (lane != null && !lane.Requested ? "製品未指定" : "未測定"); }
+            if (u == null || u.State == State.NotMeasured) { return side + "は" + (lane != null && lane.Status == "製品未指定" ? "製品未指定" : "未測定"); }
             switch (u.State)
             {
                 case State.Measured: return null;
@@ -5888,6 +6026,12 @@ namespace JspAudit
                 case State.Partial: return side + "は部分測定（観測最大値のため差を出さない）";
                 default: return side + "は" + u.State;
             }
+        }
+
+        // 要確認の理由と対処、診断行には同じ版を使う。長さの集計で使う代表値とは異なる場合がある。
+        internal static UnitResult ReviewTarget(UnitResult o, UnitResult n)
+        {
+            return n != null && n.State != State.NotMeasured ? n : (o != null && o.State != State.NotMeasured ? o : n ?? o);
         }
 
         private static bool Danger(UnitResult u) { return u != null && u.Level == Level.Danger; }
@@ -5952,10 +6096,10 @@ namespace JspAudit
                 }
                 default:
                 {
-                    UnitResult u = n != null && n.State != State.NotMeasured ? n : (o != null && o.State != State.NotMeasured ? o : n ?? o);
+                    UnitResult u = ReviewTarget(o, n);
                     if (u == null) { return "測定していない"; }
                     string side = u == n ? nn : on;
-                    string extra = u == n && Near(o) ? "。" + on + "では" + o.Level + "（残り " + N(o.Remaining) + "）" : "";
+                    string extra = u == n && Near(o) ? "。" + on + "は「" + o.Level + "」です（残り " + N(o.Remaining) + " バイト）。" : "";
                     return side + ": " + u.State + (u.Detail == null ? "" : "（" + LaneRunner.OneLine(u.Detail) + "）") + extra;
                 }
             }

@@ -10,7 +10,7 @@ Import-Module (Join-Path $PSScriptRoot 'lib\TestLib.psm1') -Force -DisableNameCh
 Import-JspAuditCore
 Start-TestGroup "Passive-$Part" $ResultDir
 $wars = Join-Path $WorkRoot 'wars-passive'
-[void](& (Join-Path $PSScriptRoot 'New-TestWar.ps1') -OutDir $wars -Name main, empty, broken, hostile, ear, container)
+[void](& (Join-Path $PSScriptRoot 'New-TestWar.ps1') -OutDir $wars -Name main, empty, broken, hostile, ear, container, mappings)
 $base = @{ OutDir = (Join-Path $WorkRoot 'out-passive'); WorkDir = (Join-Path $WorkRoot 'work-passive') }
 function Begin([hashtable]$More) { $a = $base.Clone(); foreach ($k in $More.Keys) { $a[$k] = $More[$k] }; Start-Audit $a $ToolRoot }
 
@@ -23,7 +23,7 @@ Add-Case 'A-nojdk' 'JDK がなくても終了せず、棚卸しと Excel 出力�
 $book = Read-Xlsx $r.Info.excel
 $t4 = Get-Table $book['04_JSP一覧'] 3
 $row = @($t4 | Where-Object { $_['完全パス（大小文字は WAR のとおり）'] -ceq '/index.jsp' })[0]
-Add-Case 'A-nojdk-row' '原本 bytes を出し、メソッド長は未測定、必要条件を示す' '未測定/True/True' "$($row['計測状態'])/$($row['原本 bytes'] -gt 0)/$($row['状態の詳細'] -like '*JDK 21 の指定*既存 class の取込*')" $row['状態の詳細']
+Add-Case 'A-nojdk-row' '原本 bytes を出し、メソッド長は未測定、必要条件を示す' '未測定/True/True' "$($row['計測状態'])/$($row['原本 bytes'] -gt 0)/$($row['状態の詳細'] -like '*JDK 17 以上（推奨 21）*既存の class を取り込んでください*')" $row['状態の詳細']
 $first = ($book['01_調査概要'].Values | ForEach-Object { $_[1] }) -join "`n"
 Add-Case 'A-nojdk-overview' '未測定を「問題なし」と表示しない。原本の大きい順は参考と明記' 'True/True' "$($first -like '*上限を超えるか判定できません*')/$($first -like '*参考: 原本の大きい順（メソッド長の大小を示すものではない）*')"
 $inc = @($d.war.passiveIncludes | Where-Object { $_.parent -eq '/include/small-parent.jsp' })
@@ -46,6 +46,10 @@ $hostile = Begin @{ War = (Join-Path $wars 'hostile.war'); Java = $JdkHome; Trus
 $two = Join-Path $WorkRoot 'two-containers.xml'
 [IO.File]::WriteAllText($two, '<server xmlns="urn:jboss:domain:20.0"><profile><subsystem xmlns="urn:jboss:domain:undertow:14.0" default-servlet-container="default"><servlet-container name="default"><jsp-config/></servlet-container><servlet-container name="special"><jsp-config x-powered-by="false"/></servlet-container></subsystem></profile></server>')
 $c1 = Begin @{ War = (Join-Path $wars 'container.war'); Java = $JdkHome; TrustWar = $true; NewConfig = $two }
+$mappingWar = Join-Path $wars 'mappings.war'
+$mapped = Begin @{ War = $mappingWar; Java = $JdkHome; TrustWar = $true; Threads = 3 }
+$passive = Begin @{ War = $mappingWar; Java = $JdkHome }
+$measured = Begin (@{ War = $mappingWar; Java = $JdkHome; TrustWar = $true } + (Get-FixtureZips))
 $r = Wait-Audit $broken
 Add-Case 'F-broken' '壊れた WAR: 理由を示して終了コード 2、報告書は残す' '2/True/True' "$($r.Exit)/$($r.Data.warError -like '*終端レコード*')/$(Test-Path -LiteralPath $r.Info.excel)" $r.Data.warError
 $summary = ((Read-Xlsx $r.Info.excel)['01_調査概要'].Values | ForEach-Object { $_[1] }) -join ' '
@@ -61,6 +65,25 @@ $x = @((Get-Lane $r.Data 'estNew').settings | Where-Object { $_.name -eq 'x-powe
 Add-Case 'C-container' 'jboss-web.xml が指定する servlet-container の JSP 設定を使う（既定のものを使わない）' 'false/True/10' "$($x.value)/$($x.origin -like '*servlet-container special*')/$((Get-Unit $r.Data 'estOld' '/a.jsp').max - (Get-Unit $r.Data 'estNew' '/a.jsp').max)" $x.origin
 Add-Case 'C-container-note' '設定ファイルがない側には、反映できていないことを警告する' $true (((Get-Lane $r.Data 'estOld').warnings -join ' ') -like '*servlet-container "special" を指定している*')
 Add-Case 'C-jspfile-both' '*.jsp と jsp-file の両方から届くページは通常の設定で測り、もう一方の経路を注記する' 'True/True' "$((Get-Unit $r.Data 'estNew' '/both.jsp').max -eq (Get-Unit $r.Data 'estNew' '/a.jsp').max)/$(@($r.Data.war.items | Where-Object { $_.webPath -eq '/both.jsp' })[0].reason -like '*jsp-file（servlet-name top）からも使われる*')"
+$r = Wait-Audit $mapped
+$entry = Get-Unit $r.Data 'estNew' '/entry.jspf'
+Add-Case 'C-jspfile-fragment' 'jsp-file で単独のページに指定された JSPF を専用の設定で測る' '完全測定/True' "$(if ($entry) { $entry.state })/$((Get-Lane $r.Data 'estNew').jspFileOptions.ContainsKey('fragment'))"
+$item = @($r.Data.war.items | Where-Object { $_.webPath -eq '/index.mapped' })[0]
+Add-Case 'C-mapped-scan' '追加拡張子も宣言と include を走査し、コメント内の指定は無視する' 'UTF-8/UTF-8/1' "$($item.declaredEncoding)/$($item.configEncoding)/$(@($r.Data.war.passiveIncludes | Where-Object { $_.parent -eq '/index.mapped' -and $_.child -eq '/part.jspf' }).Count)"
+Add-Case 'C-mapped-compile' 'コメントと web.xml の文字コードが違っても推定できる' '完全測定' (Get-Unit $r.Data 'estNew' '/index.mapped').state
+$xml = @($r.Data.war.items | Where-Object { $_.webPath -eq '/xml.mapped' })[0]
+Add-Case 'C-mapped-xml' '完全一致の文字コードと XML 形式の指定が拡張子の指定より優先される' 'ISO-8859-1/ISO-8859-1/完全測定' "$($xml.configEncoding)/$($xml.declaredEncoding)/$((Get-Unit $r.Data 'estNew' '/xml.mapped').state)"
+Add-Case 'C-jspfile-extension' '通常は展開を省く拡張子でも jsp-file で明示したページは測定する' '完全測定' (Get-Unit $r.Data 'estNew' '/print.pdf').state
+$uses = @((Get-Lane $r.Data 'estNew').units | Where-Object { $_.key -like '/use-*.jsp' -and $_.state -eq '完全測定' })
+Add-Case 'C-mapped-tagdir' '同じ tagdir のタグを繰り返し使うページを並列に推定できる' 4 $uses.Count
+$z = Wait-Audit $measured
+Add-Case 'C-mapped-zip' '製品 ZIP でも jsp-file の JSPF と JAR 内の追加拡張子を測定する' '完全測定/完全測定' "$((Get-Unit $z.Data 'new' '/entry.jspf').state)/$((Get-Unit $z.Data 'new' '/lib/jar.mapped').state)"
+$p = Wait-Audit $passive
+foreach ($result in $r, $p) {
+    $item = @($result.Data.war.items | Where-Object { $_.webPath -eq '/lib/jar.mapped' })[0]
+    $refs = @($result.Data.war.passiveIncludes | Where-Object { $_.parent -eq '/lib/jar.mapped' -or $_.child -eq '/hidden.jspf' })
+    Add-Case "C-mapped-jar-$($result.Data.compile)" 'JAR 内の追加拡張子を正しい格納元で走査し、隠れた断片の参照は拾わない' 'WEB-INF/lib/pages.jar/UTF-8/1//part.jspf' "$($item.container)/$($item.declaredEncoding)/$($refs.Count)/$($refs[0].child)"
+}
 $r = Wait-Audit $hostile
 $d = $r.Data
 $p = @{}; foreach ($x in $d.problems) { if ($x.unit) { $p[$x.unit] = $x.message } }

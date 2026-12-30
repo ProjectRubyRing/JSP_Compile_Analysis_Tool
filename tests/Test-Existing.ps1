@@ -49,7 +49,14 @@ Set-Provenance $new $sha '8.1 Update 9.0' '2026-12-20 10:00 更新後に回収'
 $log = Join-Path $WorkRoot 'server-819.log'
 [IO.File]::WriteAllText($log, @"
 2026-12-20 09:58:01,000 INFO  [org.jboss.as] (Controller Boot Thread) WFLYSRV0049: JBoss EAP 8.1 Update 9.0 (WildFly Core 27.1.20.Final-redhat-00001) starting
+2026-12-20 10:00:02,345 ERROR org.apache.jasper.JasperException: JBWEB004062: Unable to compile class for JSP:
+JBWEB004060: An error occurred at line: 2 in the jsp file: /WEB-INF/inc/part.jspf
+Syntax error in a fragment without a request URI
+
 2026-12-20 10:01:02,345 ERROR [io.undertow.request] (default task-1) UT005023: Exception handling request to /app/limit/new-over.jsp: org.apache.jasper.JasperException: JBWEB004062: Unable to compile class for JSP: 
+
+JBWEB004060: An error occurred at line: 999999999999 in the jsp file: /error/syntax.jsp
+Syntax error in an older log entry
 
 JBWEB004061: An error occurred at line: 73 in the generated java file
 The code of method _jspService(HttpServletRequest, HttpServletResponse) is exceeding the 65535 bytes limit
@@ -81,7 +88,10 @@ $c = @($d.comparisons | Where-Object { $_.key -eq '/limit/jump.jsp' })[0]
 Add-Case 'X-diff' '既存生成物どうしで差分を計算し、方式を明示' '比較可（既存生成物を含む）/22032/3' "$($c.note)/$($c.diffMax)/$($c.priority)" $c.reason
 $c = @($d.comparisons | Where-Object { $_.key -eq '/limit/new-over.jsp' })[0]
 Add-Case 'X-log' '取り込んだログのメソッド長超過を、旧成功→新超過として最優先にする' '1/上限超過・コンパイル失敗/True' "$($c.priority)/$((Get-Unit $d 'existNew' '/limit/new-over.jsp').state)/$($null -eq (Get-Unit $d 'existNew' '/limit/new-over.jsp').max)" (Get-Unit $d 'existNew' '/limit/new-over.jsp').diagnostics[0].lineBasis
-Add-Case 'X-log-syntax' 'ログの構文エラーはメソッド長超過に混ぜない' '構文エラー' $(if ((Get-Unit $d 'existNew' '/error/syntax.jsp').diagnostics[0].message -like 'Syntax error*') { '構文エラー' } else { '?' })
+$issues = (Get-Unit $d 'existNew' '/error/syntax.jsp').diagnostics
+Add-Case 'X-log-fragment' '要求 URI がない断片の診断は記録し、単独ページの失敗件数には加えない' '1/0' "$(@($d.problems | Where-Object { $_.message -like 'Syntax error in a fragment*' }).Count)/$(@((Get-Lane $d 'existNew').units | Where-Object { $_.key -eq '/WEB-INF/inc/part.jspf' }).Count)"
+Add-Case 'X-log-number' '範囲外の行番号は使わず、診断と後続の正しい行番号を残す' '2/True/True/3' "$($issues.Count)/$($null -eq $issues[0].jspLine)/$($issues[0].lineBasis -like '*範囲外*')/$($issues[1].jspLine)"
+Add-Case 'X-log-syntax' 'ログの構文エラーはメソッド長超過に混ぜない' '構文エラー' $(if ((Get-Unit $d 'existNew' '/error/syntax.jsp').diagnostics[1].message -like 'Syntax error*') { '構文エラー' } else { '?' })
 $b = (Get-Unit $d 'existNew' '/include/small-parent.jsp')
 Add-Case 'X-map-smap' 'SMAP の JSP パスとクラス名規則で対応付け、取込元も分かる' 'SMAP の JSP パスとクラス命名規則の両方に一致/True' "$($b.classes[0].basis)/$(@($b.includes | Where-Object { $_.child -eq '/WEB-INF/inc/big.jspf' }).Count -eq 1)"
 Add-Case 'X-map-tag' 'タグファイルの class も対応付ける' '完全測定' (Get-Unit $d 'existNew' '/WEB-INF/tags/wide.tag').state

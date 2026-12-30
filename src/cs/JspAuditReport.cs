@@ -184,7 +184,7 @@ namespace JspAudit
         private List<Comparison> refRanked;
         private bool product;
         private bool reference;
-        private const string EstimateNote = "憶測モードのメソッド長は javac による推定値です。";
+        private const string EstimateNote = "「推定」と記したメソッド長は、JDK の javac を使った推定値です。";
         private readonly string ov;
         private readonly string nv;
 
@@ -345,11 +345,15 @@ namespace JspAudit
         private const string NoLineEnd = "（「『【〔〈《([{";
 
         /// <summary>行頭に句読点や閉じ括弧、行末に開き括弧が来ず、英数字の語の途中でも切れない位置まで戻す。</summary>
-        private static int BreakAt(string t, int cut)
+        private static int BreakAt(string t, int start, int cut)
         {
+            // 補助漢字などを表すサロゲートペアを別々のセルに分断しない。
+            if (char.IsSurrogatePair(t, cut - 1)) { cut += cut == start + 1 ? 1 : -1; }
+            if (cut == t.Length) { return cut; }
             int c = cut;
-            for (int i = 0; i < 40 && c > 1; i++, c--)
+            for (int i = 0; i < 40 && c > start + 1; i++, c--)
             {
+                if (char.IsSurrogatePair(t, c - 1)) { continue; }
                 bool word = Ascii(t[c - 1]) && Ascii(t[c]);
                 if (!word && NoLineStart.IndexOf(t[c]) < 0 && NoLineEnd.IndexOf(t[c - 1]) < 0) { return c; }
             }
@@ -364,23 +368,23 @@ namespace JspAudit
             double usable = (A4Width - 2 - indent * 2) * 7;
             foreach (string p in (text ?? "").Split('\n'))
             {
-                string rest = p;
+                int start = 0;
                 do
                 {
-                    int cut = rest.Length;
+                    int cut = p.Length;
                     double w = 0;
-                    for (int i = 0; i < rest.Length; i++)
+                    for (int i = start; i < p.Length; i++)
                     {
-                        w += book.Measure.Width(rest[i].ToString(), st.Size, st.Bold) * 1.03;
-                        if (w > usable) { cut = BreakAt(rest, Math.Max(1, i)); break; }
+                        w += book.Measure.CharWidth(p[i], st.Size, st.Bold) * 1.03;
+                        if (w > usable) { cut = BreakAt(p, start, Math.Max(start + 1, i)); break; }
                     }
                     s.Begin();
                     CellStyle x = st;
                     x.Indent = indent;
-                    s.Text(rest.Substring(0, cut), x);
+                    s.Text(p.Substring(start, cut - start), x);
                     s.End(13.2);
-                    rest = rest.Substring(cut);
-                } while (rest.Length > 0);
+                    start = cut;
+                } while (start < p.Length);
             }
         }
 
@@ -409,16 +413,16 @@ namespace JspAudit
             title.Bold = true;
             title.Size = 14;
             s.Begin();
-            s.Text("JSP 65,535 バイト上限 調査概要", title);
+            s.Text("JSP のメソッド長と上限（65,535 バイト）までの余裕", title);
             s.End(22);
             CellStyle p = CellStyle.Default;
             CellStyle b = p.AsBold();
             Lines(s, "WAR: " + Path.GetFileName(run.Options.WarPath) + "　調査日時: " + run.StartedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "　実行 ID: " + run.RunId, p, 0);
 
-            Section(s, !product && reference ? "憶測モードの推定結果" : "調査方法と比較できた範囲");
+            Section(s, !product && reference ? "メソッド長の推定結果" : "調査方法と比較できた範囲");
             Lines(s, "調査方法　" + (run.Options.ModeLabel ?? "—"), b, 0);
             if (run.Comparisons.Count > 0) { Lines(s, Comparability(), p, 0); }
-            if (reference) { Lines(s, EstimateNote + "上限の 65,535 バイトに近い JSP は、zip モードで実測してください。", b, 0); }
+            if (reference) { Lines(s, EstimateNote + "上限に近い JSP は、対象版の EAP の ZIP を使って実測してください。", b, 0); }
             foreach (string n in run.Notices) { Lines(s, "注意: " + n, b, 0); }
             if (run.WarError != null)
             {
@@ -455,7 +459,7 @@ namespace JspAudit
             Section(s, "対象と判定基準");
             if (run.War != null)
             {
-                Lines(s, "WAR の大きさ " + N(run.War.Size) + " bytes　SHA-256 " + run.War.Sha256 + (run.WarUnchanged == true ? "　（調査後も変更なし）" : ""), p, 0);
+                Lines(s, "WAR のサイズ　" + N(run.War.Size) + " バイト　SHA-256 " + run.War.Sha256 + (run.WarUnchanged == true ? "　（調査後も変更なし）" : ""), p, 0);
             }
             Lines(s, "1 メソッドの上限は 65,535 バイトです（code_length、JVMS §4.7.3）。65,535 バイトちょうどなら上限内です。" + run.Options.Thresholds.Describe(), p, 0);
             s.FooterNote = "詳細は 02～09 の各シート。元データは data\\result.json";
@@ -468,13 +472,13 @@ namespace JspAudit
             {
                 int ok = run.Comparisons.FindAll(delegate(Comparison c) { return c.Comparable; }).Count;
                 results.Add(ok == 0 ? "両版の実測値がそろった対象がなく、差を計算できません。"
-                    : "実測値で " + ok + " 件の差を計算しました（" + nv + " − " + ov + "）。条件の違い　" + Comparer.Brief(run.Conditions));
+                    : "実測値の差（" + nv + " − " + ov + "）を " + ok + " 件で計算しました。実行条件　" + Comparer.Brief(run.Conditions));
             }
             if (reference)
             {
                 int count = run.Comparisons.FindAll(delegate(Comparison c) { return c.RefComparable; }).Count;
                 results.Add(count == 0 ? "両版の推定値がそろった対象がなく、差を計算できません。"
-                    : "推定値で " + count + " 件の差を計算しました（" + nv + " − " + ov + "）。");
+                    : "推定値の差（" + nv + " − " + ov + "）を " + count + " 件で計算しました。");
             }
             return results.Count == 0 ? "比較できる版別の結果がありません。" : string.Join("　", results.ToArray());
         }
@@ -519,15 +523,23 @@ namespace JspAudit
             if (product || !reference) { Lines(s, NearSummary(ranked, false), p, 1); }
             if (reference) { Lines(s, NearSummary(refRanked, true), p, 1); }
 
-            Lines(s, "3. 上限に近いメソッドや上限を超えたメソッドの場所と取込元", b, 0);
+            Lines(s, "3. 注意以上のメソッドの場所と主な取込元", b, 0);
             Lines(s, AreaSummary(), p, 1);
 
             if (reference)
             {
-                Lines(s, "4. 推定結果から実測を勧める JSP", b, 0);
+                Lines(s, "4. 推定結果を実測で確認したい JSP", b, 0);
                 List<Comparison> verify = refRanked.FindAll(delegate(Comparison c) { return c.RefPriority >= 1 && c.RefPriority <= 4; });
-                Lines(s, verify.Count == 0 ? "推定できた範囲では、注意以上の対象はありません。"
-                    : verify.Count + " 件　" + Paths(verify, 3) + "（「03_優先調査」の推定欄を参照）", p, 1);
+                if (verify.Count > 0)
+                {
+                    Lines(s, verify.Count + " 件　" + Paths(verify, 3) + "（「03_優先調査」の「区分」が「推定」の行を参照）", p, 1);
+                }
+                else
+                {
+                    bool any = refRanked.Exists(delegate(Comparison c) { return c.RefFocus != null && c.RefFocus.Max.HasValue; });
+                    Lines(s, any ? "推定結果に基づいて優先的に実測を勧める対象はありません。"
+                        : "メソッド長を推定できた対象がありません。原因は「08_エラー・未測定」で確認してください。", p, 1);
+                }
             }
             Lines(s, (reference ? "5. " : "4. ") + "未測定・失敗の理由と再調査の方法", b, 0);
             foreach (string g in Gaps()) { Lines(s, g, p, 1); }
@@ -576,28 +588,27 @@ namespace JspAudit
             Dictionary<string, long> from = new Dictionary<string, long>(StringComparer.Ordinal);
             foreach (Comparison c in run.Comparisons)
             {
-                foreach (UnitResult u in new UnitResult[] { c.Priority > 0 || c.New != null && c.New.State == State.TooLong ? c.Focus : null, c.RefFocus })
+                foreach (UnitResult u in new UnitResult[] { c.Focus, c.RefFocus })
                 {
                     if (u == null || u.Area == null || !(u.State == State.TooLong || Level.Rank(u.Level) >= 2)) { continue; }
                     int n;
                     area.TryGetValue(u.Area, out n);
                     area[u.Area] = n + 1;
-                    UnitResult w = u.Contributions.Count > 0 ? u : (c.Old != null && c.Old.Contributions.Count > 0 ? c.Old : c.RefOld);
+                    UnitResult w = Breakdown(c, u);
                     if (w != null) { foreach (Contribution k in w.Contributions) { if (k.File != Smap.Unmapped) { long v; from.TryGetValue(k.File, out v); from[k.File] = Math.Max(v, k.Bytes); } } }
                     break;
                 }
             }
             if (area.Count == 0)
             {
-                foreach (Lane l in run.Lanes) { foreach (UnitResult u in l.Units.Values) { if (u.Max.HasValue) { return "判定できた範囲では、注意以上の対象はありません。"; } } }
-                return "メソッド長を確認できなかったため、上限を超えるか判定できません。";
+                return "注意以上のメソッドで、場所を特定できたものはありません。";
             }
             List<string> a = new List<string>();
             foreach (KeyValuePair<string, int> k in area) { a.Add(k.Key + " " + k.Value + " 件"); }
             List<KeyValuePair<string, long>> f = new List<KeyValuePair<string, long>>(from);
             f.Sort(delegate(KeyValuePair<string, long> x, KeyValuePair<string, long> y) { return y.Value.CompareTo(x.Value); });
             List<string> t = new List<string>();
-            for (int i = 0; i < f.Count && i < 2; i++) { t.Add(f[i].Key + "（" + N(f[i].Value) + " bytes 分）"); }
+            for (int i = 0; i < f.Count && i < 2; i++) { t.Add(f[i].Key + "（" + N(f[i].Value) + " バイト分）"); }
             return string.Join("、", a.ToArray()) + "。" + (t.Count > 0 ? "命令が多い取込元: " + string.Join("、", t.ToArray()) + "。" : "");
         }
 
@@ -615,10 +626,20 @@ namespace JspAudit
                 else { r.Add(l.Title + ": " + (l.StatusReason ?? l.Status) + "。"); }
             }
             if (missing.Count > 0) { r.Insert(0, string.Join("、", missing.ToArray()) + " の ZIP が未指定です。比較には該当する ZIP または出所を確認できる既存 class が必要です。"); }
-            if (!run.Options.Compile) { r.Add("JSP はコンパイルしていません。信頼できる WAR と JDK を指定するか、既存の class を取り込んでください。"); }
+            if (!run.Options.Compile)
+            {
+                r.Add(run.Lanes.Exists(delegate(Lane l) { return l.Kind == Lane.Existing; })
+                    ? "今回は既存の class やログを使いました。再コンパイルするには、信頼できる WAR と JDK 17 以上を指定してください。"
+                    : Requirement);
+            }
             foreach (Lane main in run.Lanes)
             {
-                if (!Ran(main)) { continue; }
+                if (!Ran(main) && main.Kind != Lane.Existing)
+                {
+                    if (main.Kind == Lane.Estimate && main.Requested && main.StatusReason != null) { r.Add(main.Title + "　" + main.StatusReason); }
+                    continue;
+                }
+                if (main.Kind == Lane.Existing && main.Status == "失敗") { r.Add(main.Title + " を読み込めませんでした。" + main.StatusReason); continue; }
                 Dictionary<string, int> n = new Dictionary<string, int>(StringComparer.Ordinal);
                 int total = 0;
                 foreach (UnitResult u in main.Units.Values)
@@ -635,19 +656,12 @@ namespace JspAudit
                     List<KeyValuePair<string, int>> w = new List<KeyValuePair<string, int>>(n);
                     w.Sort(delegate(KeyValuePair<string, int> a, KeyValuePair<string, int> b) { int x = b.Value.CompareTo(a.Value); return x != 0 ? x : string.CompareOrdinal(a.Key, b.Key); });
                     List<string> t = new List<string>();
-                    foreach (KeyValuePair<string, int> k in w) { t.Add(k.Key + " " + k.Value); }
+                    foreach (KeyValuePair<string, int> k in w) { t.Add(k.Key + " " + k.Value + " 件"); }
                     r.Add(main.Title + " で測定を完了できなかった対象は " + total + " 件です（" + string.Join("、", t.ToArray()) + "）。対処方法は「08_エラー・未測定」を参照してください。");
                     if (n.ContainsKey(Classifier.Dependency) || n.ContainsKey(Classifier.Tld)) { r.Add("不足しているクラスや TLD を含む JAR を「追加依存 JAR」に指定し、再測定してください。"); }
                 }
             }
-            foreach (Lane l in run.Lanes)
-            {
-                if (l.Kind != Lane.Existing) { continue; }
-                int none = 0;
-                foreach (UnitResult u in l.Units.Values) { if (u.State == State.NotMeasured) { none++; } }
-                if (none > 0) { r.Add(l.Title + ": 対応する class がない JSP が " + none + " 件。"); }
-            }
-            if (r.Count == 0) { r.Add("未測定や部分測定はありません。上限超過の有無は下の集計表で確認してください。"); }
+            if (r.Count == 0) { r.Add("未測定・部分測定の対象はなく、上限超過以外のエラーもありません。上限超過の件数は下の集計表で確認できます。"); }
             return r;
         }
 
@@ -723,7 +737,7 @@ namespace JspAudit
                 alt = !alt;
                 any = true;
             }
-            if (!any) { Lines(s, "メソッド長を測定した方式がないため、危険度は判定していない。", CellStyle.Default, 0); }
+            if (!any) { Lines(s, "メソッド長を測定していないため、危険度は判定できません。", CellStyle.Default, 0); }
         }
 
         /// <summary>同じ JSP を版ごとに重複させず、注目する版（製品なら新版、無ければ旧版）の値で並べる。</summary>
@@ -772,6 +786,15 @@ namespace JspAudit
                 s.End(13.2);
             }
             if (all.Count > 0) { return; }
+            foreach (Lane l in run.Lanes)
+            {
+                foreach (UnitResult u in l.Units.Values)
+                {
+                    if (u.State != State.TooLong) { continue; }
+                    Lines(s, "上限超過を検出しました。最大メソッド長を取得できないため、残りバイト数の順位は表示できません。詳細は「08_エラー・未測定」で確認してください。", CellStyle.Default, 0);
+                    return;
+                }
+            }
             Lines(s, "メソッド長を取得できなかったため、上限を超えるか判定できません。", CellStyle.Default, 0);
             // 原本の大きさはメソッド長と比例しない。手掛かりがほかに無いときだけ、参考と明記して載せる
             List<SourceItem> big = run.War.Items.FindAll(delegate(SourceItem x) { return x.IsPage && x.HiddenBy == null; });
@@ -865,7 +888,7 @@ namespace JspAudit
             };
             string[] side = { "計測状態", "危険度", "最大メソッド M", "残り", "_jspService", "主 class 全体", "最大メソッドの場所" };
             double[] sideW = { 13, 9, 10, 9, 11, 10.5, 32 };
-            const string refTitle = "推定値（憶測モード）";
+            const string refTitle = "推定値（JDK の javac を使用）";
             Action judge = delegate { group("判定（製品 " + ov + " → " + nv + "）", new string[] { "優先区分", "新−旧 最大メソッド", "新 残り", "判定理由" }, new double[] { 15, 10.5, 9, 40 }); };
             Action refs = delegate
             {
@@ -956,7 +979,7 @@ namespace JspAudit
                 bool any = product && c.Priority == 0 || reference && c.RefPriority == 0;
                 if (!any && (product || reference)) { continue; }
                 bool useRef = !(product && c.Priority == 0) && reference;
-                UnitResult u = useRef ? c.RefFocus : c.Focus;
+                UnitResult u = useRef ? Comparer.ReviewTarget(c.RefOld, c.RefNew) : Comparer.ReviewTarget(c.Old, c.New);
                 Row03(s, "要確認", null, c, useRef ? c.RefPriorityLabel : c.PriorityLabel, useRef ? c.RefReason : c.Reason, u, n++ % 2 == 1);
             }
             if (n == 0) { Empty(s, "掲載する対象はありません。"); }
@@ -1000,18 +1023,17 @@ namespace JspAudit
             s.End(Height(s, new string[] { null, null, c.Key, label, reason, lane, method, u == null ? null : u.Area, null, null, from, next }, 9));
         }
 
-        /// <summary>超過した側には命令 bytes がないため、同じページが成功した版の内訳で補う。</summary>
+        /// <summary>上限超過で内訳がない場合に限り、同じ測定方式で成功したもう一方の版を参考にする。</summary>
+        private static UnitResult Breakdown(Comparison c, UnitResult u)
+        {
+            if (u == null || u.Contributions.Count > 0 || u.State != State.TooLong) { return u; }
+            UnitResult other = u == c.RefNew ? c.RefOld : u == c.RefOld ? c.RefNew : u == c.New ? c.Old : c.New;
+            return other != null && other.State == State.Measured ? other : null;
+        }
+
         private string Sources(Comparison c, UnitResult u)
         {
-            UnitResult w = u;
-            string note = "";
-            if (u != null && u.Contributions.Count == 0)
-            {
-                foreach (UnitResult x in new UnitResult[] { c.Old, c.RefOld, c.New, c.RefNew })
-                {
-                    if (x != null && x.Contributions.Count > 0) { w = x; note = "（" + LaneTitle(x.LaneId) + " で成功したときの内訳）"; break; }
-                }
-            }
+            UnitResult w = Breakdown(c, u);
             if (w == null || w.Contributions.Count == 0) { return null; }
             List<string> p = new List<string>();
             for (int i = 0; i < w.Contributions.Count && i < 4; i++)
@@ -1019,35 +1041,38 @@ namespace JspAudit
                 Contribution k = w.Contributions[i];
                 p.Add(k.File + " " + N(k.Bytes) + "（" + (100.0 * k.Bytes / w.Max.Value).ToString("0.0", CultureInfo.InvariantCulture) + "%）");
             }
-            return note + (note.Length > 0 ? "\n" : "") + string.Join("\n", p.ToArray());
+            string note = w == u ? "" : "参考　" + LaneTitle(w.LaneId) + " の内訳\n";
+            return note + string.Join("\n", p.ToArray());
         }
 
         private string Next(Comparison c, UnitResult u)
         {
-            if (u == null) { return "測定方式を指定して再実行する"; }
+            if (u == null) { return Requirement; }
             if (u.State == State.Failed || u.State == State.NotMeasured || u.State == State.Partial)
             {
                 Diagnostic d = u.Diagnostics.Count > 0 ? u.Diagnostics[0] : null;
                 string where = d != null && d.JspFile != null ? d.JspFile + (d.JspLine.HasValue ? " の " + d.JspLine + " 行目。" : "。") : "";
-                return where + (d != null ? d.Advice : (u.State == State.NotMeasured ? "08_エラー・未測定の必要条件を満たして再測定する" : "不足している class を補う"));
+                return where + (d != null ? d.Advice : (u.State == State.NotMeasured ? "「08_エラー・未測定」の「対処・必要条件」を確認し、再測定してください。" : "不足している class を補ってください。"));
             }
-            UnitResult w = u.Contributions.Count > 0 ? u : (c.Old != null && c.Old.Contributions.Count > 0 ? c.Old : c.RefOld);
+            UnitResult w = Breakdown(c, u);
             string big = "";
             if (w != null)
             {
-                Contribution k = w.Contributions.Find(delegate(Contribution x) { return x.File != Smap.Unmapped; });
+                Contribution k = w.Contributions.Find(delegate(Contribution x) { return x.File != Smap.Unmapped && x.Lines.Count > 0; });
                 if (k != null)
                 {
                     int best = 0;
                     long bytes = 0;
                     foreach (KeyValuePair<int, long> l in k.Lines) { if (l.Value > bytes) { best = l.Key; bytes = l.Value; } }
-                    big = k.File + "（行番号の対応がある範囲 " + First(k) + "～" + Last(k) + "、最大の行 " + best + " = " + N(bytes) + " bytes）を確認する。";
+                    string range = k.Lines.Count == 1 ? "" : First(k) + "～" + Last(k) + " 行目のうち、";
+                    big = (w == u ? "" : "参考　" + LaneTitle(w.LaneId) + " の結果では、") + k.File + " の " + range
+                        + best + " 行目に約 " + N(bytes) + " バイト分の命令が対応します。";
                 }
             }
-            string how = u.Area != null && u.Area.StartsWith(Areas.Service, StringComparison.Ordinal) ? "静的 include の分割・動的化、繰返しのタグ化で _jspService の命令を減らす。"
-                : (u.Area != null && u.Area.StartsWith(Areas.Helper, StringComparison.Ordinal) ? "このカスタムタグの本文（入れ子のタグや静的な文字列）を分割する。"
-                : (u.Area != null && u.Area.StartsWith(Areas.Tag, StringComparison.Ordinal) ? "このタグファイルを分割する。利用しているページすべてに影響する。"
-                : (u.Area != null && u.Area.StartsWith(Areas.Declared, StringComparison.Ordinal) ? "JSP 宣言部（<%! %>）のメソッドを Java クラスへ移す。" : "該当メソッドを生成している記述を確認する。")));
+            string how = u.Area != null && u.Area.StartsWith(Areas.Service, StringComparison.Ordinal) ? "_jspService を短くするには、静的 include を動的 include に変更する方法や、繰り返し部分をタグにまとめる方法があります。"
+                : (u.Area != null && u.Area.StartsWith(Areas.Helper, StringComparison.Ordinal) ? "カスタムタグの本文を、入れ子のタグや固定文字列ごとに分割してください。"
+                : (u.Area != null && u.Area.StartsWith(Areas.Tag, StringComparison.Ordinal) ? "このタグファイルの分割を検討してください。変更は利用するすべてのページに影響します。"
+                : (u.Area != null && u.Area.StartsWith(Areas.Declared, StringComparison.Ordinal) ? "JSP 宣言部（<%! %>）のメソッドを Java クラスに移すことを検討してください。" : "このメソッドの生成元になった JSP の記述を確認してください。")));
             return big + how;
         }
 
@@ -1062,7 +1087,7 @@ namespace JspAudit
             s.Col("ID", 8).Col("完全パス（大小文字は WAR のとおり）", 40).Col("測定方式", 20).Col("計測状態", 12).Col("危険度", 8.5).Col("最大 M", 9).Col("残り", 8.5).Col("使用率", 8)
                 .Col("_jspService", 11).Col("最大メソッド", 32).Col("記述子", 26).Col("箇所", 15).Col("格納元", 20).Col("種別", 10).Col("原本 bytes", 9.5)
                 .Col("主クラス名", 32).Col("主 class bytes", 9.5).Col("class 数", 6.5).Col("class 合計 bytes", 10).Col("既存 class との差 M", 10).Col("文字コード（BOM／宣言／web.xml）", 20).Col("翻訳単位の根拠", 34).Col("状態の詳細", 42).Col("測定・推定の根拠", 40);
-            Header(s, "1 行 = 1 資源 × 1 測定方式。断片や隠れた資源も掲載する。M はページに属する全クラス・全メソッドの最大の code_length。残り = 65,535 − M。", null, 2);
+            Header(s, "ファイルと測定方式ごとに 1 行で表示します。M はそのファイルから生成された全クラスのうち、最長のメソッドの命令長です。残りは 65,535 − M バイトです。", null, 2);
             int i = 0;
             foreach (KeyValuePair<SourceItem, UnitResult> r in rows04)
             {
@@ -1112,7 +1137,7 @@ namespace JspAudit
             if (i == 0) { Empty(s, run.War == null ? "WAR を開けなかったため、ファイルの一覧を取得できません。" : "WAR に JSP・タグ・断片はありません。"); }
         }
 
-        private const string Requirement = "メソッド長は未測定。必要条件: JDK 21 の指定と WAR の信頼確認、または既存 class の取込";
+        private const string Requirement = "メソッド長は未測定です。信頼できる WAR でコンパイルを許可し、JDK 17 以上（推奨 21）を指定するか、既存の class を取り込んでください。";
 
         /// <summary>翻訳対象なのに、どの測定方式も実行していない。</summary>
         private static bool NotRun(SourceItem x) { return x.HiddenBy == null && (x.IsPage || x.IsTag); }
@@ -1120,10 +1145,10 @@ namespace JspAudit
         /// <summary>再コンパイルの M − 既存 class の M。同じ版の既存生成物、無ければ WAR 内の事前コンパイル済みと比べる。</summary>
         private double? ExistingDiff(Lane l, UnitResult u)
         {
-            if (l == null || l.Kind == Lane.Existing || u == null || u.State != State.Measured) { return null; }
+            if (l == null || l.Kind != Lane.Product || u == null || u.State != State.Measured) { return null; }
             foreach (Lane e in run.Lanes)
             {
-                if (e.Kind != Lane.Existing || !(e.Id == "existWar" || (l.Kind == Lane.Product && e.Side == l.Side && e.Side.Length > 0))) { continue; }
+                if (e.Kind != Lane.Existing || !(e.Id == "existWar" || (e.Side == l.Side && e.Side.Length > 0))) { continue; }
                 UnitResult x = e.Find(u.Key);
                 if (x != null && x.State == State.Measured) { return u.Max.Value - x.Max.Value; }
             }
@@ -1160,7 +1185,7 @@ namespace JspAudit
             Sheet s = book.Add(S5);
             s.Col("クラス ID", 9.5).Col("完全修飾名", 44).Col("区分", 11).Col("測定方式", 20).Col("生成元", 36).Col("class bytes", 10).Col("うち SMAP bytes", 9.5).Col("版（major）", 7)
                 .Col("最大 code_length", 10).Col("メソッド数", 8).Col("解析状態", 10).Col("取得段階", 26).Col("対応根拠", 34).Col("SHA-256", 40);
-            Header(s, "class bytes はバイナリ全体の長さ（定数プール・属性を含む）。上限の判定には使わない。共有タグは、使うページとは別に計上する。", null, 2);
+            Header(s, "「class bytes」はクラスファイル全体のサイズです。上限の判定にはメソッドの命令長を使います。共有タグはページと別に集計します。", null, 2);
             int i = 0;
             foreach (ClassRecord c in AllClasses())
             {
@@ -1201,7 +1226,7 @@ namespace JspAudit
             Sheet s = book.Add(part == 1 ? S6 : S6 + "(" + part + ")");
             s.Col("クラス ID", 9.5).Col("メソッド名", 26).Col("記述子", 24).Col("code_length", 12).Col("残り", 9).Col("使用率", 8.5).Col("判定", 8.5).Col("最大", 6)
                 .Col("箇所", 18).Col("測定方式", 24).Col("生成元", 28).Col("版間差（新 − 旧）", 11).Col("版間の追加・消失", 13);
-            Header(s, "code_length は Code 属性の u4 の値そのもの。abstract / native は Code がないため対象外。最大列の ● は、そのページの最大（同じ長さなら全件）。", null, 2);
+            Header(s, "code_length はメソッドの命令長（バイト）です。abstract と native は対象外です。ページ内で最も長いメソッドすべてに ● を付けています。", null, 2);
             return s;
         }
 
@@ -1273,7 +1298,7 @@ namespace JspAudit
             Sheet s = book.Add(S7);
             s.Col("翻訳単位（最上位）", 34).Col("取込種別", 18).Col("書かれているファイル", 34).Col("参照行", 7).Col("記述", 28).Col("取込先", 34).Col("解決状態", 18)
                 .Col("最大メソッド内の命令 bytes（参考）", 12).Col("件数", 6).Col("取込先を使う翻訳単位の数", 9).Col("判定根拠", 30).Col("備考", 40);
-            Header(s, "静的 include は親のメソッドに含まれる。動的 include・forward・タグファイルは別のメソッドになるため、親の長さには加えない。", null, 1);
+            Header(s, "静的 include の内容は親のメソッドに含まれます。動的 include、forward、タグファイルの呼び出し先は別に測定します。", null, 1);
             List<IncludeRel> all = Relations();
             Dictionary<string, HashSet<string>> users = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (IncludeRel r in all)
@@ -1341,7 +1366,7 @@ namespace JspAudit
             Sheet s = book.Add(S8);
             s.Col("測定方式", 20).Col("対象", 34).Col("計測状態", 12).Col("分類", 17).Col("診断 ID", 24).Col("メソッド", 22).Col("原文（診断・理由）", 50).Col("処理段階", 16)
                 .Col("JSP／断片", 26).Col("JSP 行", 6.5).Col("行の根拠", 22).Col("生成 Java", 20).Col("Java 行", 7).Col("対処・必要条件", 40).Col("詳細ログ", 24);
-            Header(s, "失敗・部分測定・未測定・対象外と、WAR や記述子の問題をすべて掲載する。分類は診断 ID や文言の雛形により、「65535」という数字の一致だけでは決めない。", null, 2);
+            Header(s, "「分類」と「対処・必要条件」で原因と次の作業を確認してください。上限超過は診断 ID やメッセージの内容から判定します。", null, 2);
             int i = 0;
             if (run.War != null && !run.Lanes.Exists(delegate(Lane l) { return l.Requested; }))
             {
@@ -1352,8 +1377,8 @@ namespace JspAudit
                     d.UnitKey = x.Key;
                     d.Phase = "—";
                     d.Category = State.NotMeasured;
-                    d.Message = "コンパイルしていないため、メソッド長は分からない";
-                    d.Advice = "JDK 21 を指定して WAR を信頼すると確認するか、既存 class を取り込む";
+                    d.Message = "コンパイルを実行していないため、メソッド長は未測定です。";
+                    d.Advice = Requirement;
                     Row08(s, d, State.NotMeasured, i++);
                 }
             }
@@ -1374,7 +1399,9 @@ namespace JspAudit
                         d.Phase = "—";
                         d.Category = u.State;
                         d.Message = u.Detail;
-                    d.Advice = u.State == State.Excluded ? "対処不要" : "原因を解消して再実行してください。";
+                        d.Advice = u.State == State.Excluded ? "対処は不要です。" : (l.Kind == Lane.Existing
+                            ? "対応する class と内部クラスがそろっているか、対応表のパスが正しいか確認してください。"
+                            : "「09_実行条件」の状態と詳細ログを確認し、原因を解消して再実行してください。");
                         d.LogPath = u.LogPath;
                         Row08(s, d, u.State, i++);
                     }
@@ -1415,7 +1442,7 @@ namespace JspAudit
         {
             Sheet s = book.Add(S9);
             s.Col("分類", 22).Col("項目", 34).Col("値", 60).Col("出所・補足", 60);
-            Header(s, "再現に必要な条件と、確認できていない事項。環境変数の値やシステムプロパティは、JSP に関係するものの名前だけを扱う。", null, 2);
+            Header(s, "再現に必要な設定と未確認事項を示します。子プロセスに渡さなかった環境変数は名前のみ、対象の Jasper プロパティは設定値も記載します。", null, 2);
             int i = 0;
             Action<string, string, string, string> row = delegate(string a, string b, string c, string d)
             {
@@ -1429,11 +1456,11 @@ namespace JspAudit
             };
             row("ツール", "版", run.Options.ToolVersion, null);
             row("ツール", "実行 ID", run.RunId, null);
-            row("ツール", "開始／終了", run.StartedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " ～ " + run.FinishedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                "所要 " + (run.FinishedAt - run.StartedAt).TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " 秒");
+            row("ツール", "解析開始／集計完了", run.StartedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " ～ " + run.FinishedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                "所要 " + (run.FinishedAt - run.StartedAt).TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " 秒（JSON・Excel の出力時間を除く）");
             row("ツール", "測定方式", run.Options.ModeLabel, string.Join("\n", run.Options.ModeReasons.ToArray()));
             row("ツール", "しきい値", run.Options.Thresholds.Describe(), "丸め前の値で判定。JVM の上限 65,535 は固定");
-            row("ツール", "WAR 内コードの実行", run.Options.Compile ? "利用者が WAR を信頼すると指定した" : "指定なし（受動的な棚卸しと class の読取りだけを実施）", "コンパイル中にタグ検証クラスなどが動き得る。別 JVM だが完全な隔離ではない");
+            row("ツール", "WAR 内コードの実行", run.Options.Compile ? "利用者が WAR を信頼すると指定した" : "コンパイルなし（ファイル一覧の作成、既存 class・ログの読み取り）", "コンパイル中にタグ検証クラスなどが動き得る。別 JVM だが完全な隔離ではない");
             foreach (KeyValuePair<string, string> e in run.Options.Environments) { row("実行環境", e.Key, e.Value, null); }
             row("WAR", "パス", run.Options.WarPath, "読取り専用で開いた");
             if (run.War != null)
@@ -1558,6 +1585,11 @@ namespace JspAudit
         private readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
         private readonly Dictionary<string, Dictionary<char, float>> widths = new Dictionary<string, Dictionary<char, float>>();
         private readonly bool available;
+        // 同じフォントの文字が続く間は、サイズの文字列化と辞書の再検索を省く。
+        private double lastSize;
+        private bool lastBold;
+        private string lastKey;
+        private Dictionary<char, float> lastWidths;
         private readonly StringFormat format = new StringFormat(StringFormat.GenericTypographic);
 
         public TextMeasure()
@@ -1576,22 +1608,26 @@ namespace JspAudit
             bitmap.Dispose();
         }
 
-        private float CharWidth(char c, double size, bool bold)
+        internal float CharWidth(char c, double size, bool bold)
         {
-            string key = size.ToString("R", CultureInfo.InvariantCulture) + (bold ? "b" : "");
-            Dictionary<char, float> d;
-            if (!widths.TryGetValue(key, out d)) { widths[key] = d = new Dictionary<char, float>(); }
+            if (lastWidths == null || lastSize != size || lastBold != bold)
+            {
+                lastSize = size;
+                lastBold = bold;
+                lastKey = size.ToString("R", CultureInfo.InvariantCulture) + (bold ? "b" : "");
+                if (!widths.TryGetValue(lastKey, out lastWidths)) { widths[lastKey] = lastWidths = new Dictionary<char, float>(); }
+            }
             float w;
-            if (d.TryGetValue(c, out w)) { return w; }
+            if (lastWidths.TryGetValue(c, out w)) { return w; }
             float em = (float)(size * 96 / 72);
             if (!available) { w = c < 0x2E80 && !(c >= 0x2000 && c < 0x2C00) ? em * 0.62f : em * 1.02f; }
             else
             {
                 Font f;
-                if (!fonts.TryGetValue(key, out f)) { fonts[key] = f = new Font(FontName, em, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
+                if (!fonts.TryGetValue(lastKey, out f)) { fonts[lastKey] = f = new Font(FontName, em, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
                 w = g.MeasureString(c.ToString(), f, 1000, format).Width;
             }
-            d[c] = w;
+            lastWidths[c] = w;
             return w;
         }
 
@@ -1831,7 +1867,12 @@ namespace JspAudit
             return n;
         }
 
-        public void Dispose() { Measure.Dispose(); }
+        public void Dispose()
+        {
+            // Build の途中で失敗したときも一時ファイルのハンドルを解放する。
+            foreach (Sheet s in sheets) { s.Close(); }
+            Measure.Dispose();
+        }
 
         internal int StyleId(CellStyle s) { return StyleId(s, false); }
 

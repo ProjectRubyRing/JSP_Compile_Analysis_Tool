@@ -707,10 +707,33 @@ public final class JspAuditEstimator {
                 || !low.endsWith(".tag") && Pattern.compile("<jsp:root\\b").matcher(raw).find() && !raw.contains("<%");
             String config = group == null ? null : group.pageEncoding;
             String own = null;
+            String contentEncoding = null;
+            // コメントやスクリプトレットに含まれる指令の例を、ページの宣言と取り違えない。
             Matcher d = DIRECTIVE.matcher(raw);
-            while (d.find() && own == null) {
-                Matcher e = PAGE_ENCODING.matcher(d.group(1));
-                own = e.find() ? e.group(1) : null;
+            for (int at = 0; own == null && (at = raw.indexOf('<', at)) >= 0;) {
+                String end = raw.startsWith("<%--", at) ? "--%>" : xml && raw.startsWith("<!--", at) ? "-->"
+                    : xml && raw.startsWith("<![CDATA[", at) ? "]]>" : raw.startsWith("<%", at) && !raw.startsWith("<%@", at) ? "%>" : null;
+                if (end != null) {
+                    int close = raw.indexOf(end, at + 2);
+                    if (close < 0) {
+                        break;
+                    }
+                    at = close + end.length();
+                } else if (d.region(at, raw.length()).lookingAt()) {
+                    String attributes = d.group(1);
+                    Matcher e = PAGE_ENCODING.matcher(attributes);
+                    if (e.find()) {
+                        own = e.group(1);
+                    } else if (contentEncoding == null) {
+                        Matcher c = CHARSET.matcher(attributes);
+                        if (c.find()) {
+                            contentEncoding = c.group(1);
+                        }
+                    }
+                    at = d.end();
+                } else {
+                    at++;
+                }
             }
             if (config != null && own != null && !config.equalsIgnoreCase(own) && !(config.toUpperCase(Locale.ENGLISH).startsWith("UTF-16") && own.toUpperCase(Locale.ENGLISH).startsWith("UTF-16"))) {
                 throw new JspError(CAT_ENCODING, path, 1, "jsp-property-group の page-encoding（" + config + "）と、page ディレクティブの指定（" + own + "）が違う");
@@ -724,11 +747,7 @@ public final class JspAuditEstimator {
                 name = config != null ? config : own;
             }
             if (name == null) {
-                Matcher c = DIRECTIVE.matcher(raw);
-                while (c.find() && name == null) {
-                    Matcher e = CHARSET.matcher(c.group(1));
-                    name = e.find() ? e.group(1) : null;
-                }
+                name = contentEncoding;
             }
             if (bom != null) {
                 return new Source(path, raw, xml);
@@ -1054,6 +1073,7 @@ public final class JspAuditEstimator {
         boolean dynamic;
         String dynamicMap;
         boolean jspId;
+        boolean needsInspection;
         final Map<String, Attr> attributes = new LinkedHashMap<>();
         final List<Var> variables = new ArrayList<>();
         TagFile file;
@@ -1085,6 +1105,7 @@ public final class JspAuditEstimator {
         private final JspAuditEstimator tool;
         private final Map<String, Library> byUri = new LinkedHashMap<>();
         private final Map<String, Library> byPath = new HashMap<>();
+        private final Map<String, Library> folders = new HashMap<>();
         private final Map<String, TagFile> files = new HashMap<>();
         final List<String> problems = new ArrayList<>();
         final File prototypes;
@@ -1147,6 +1168,7 @@ public final class JspAuditEstimator {
                 Tag g = new Tag();
                 g.name = t.child("name");
                 g.handler = t.child("tag-class", "tagclass");
+                g.needsInspection = true;
                 g.tei = t.child("tei-class", "teiclass");
                 g.bodyContent = t.child("body-content", "bodycontent") == null ? "JSP" : t.child("body-content", "bodycontent");
                 g.dynamic = "true".equalsIgnoreCase(t.child("dynamic-attributes"));
@@ -1217,7 +1239,7 @@ public final class JspAuditEstimator {
         }
 
         /** taglib ディレクティブの uri からライブラリーを引く。 */
-        Library byUri(String uri, String page, Node at) {
+        synchronized Library byUri(String uri, String page, Node at) {
             Library l = byUri.get(uri);
             String location = tool.web.taglibs.get(uri);
             if (location != null || l == null) {
@@ -1239,7 +1261,12 @@ public final class JspAuditEstimator {
         }
 
         /** tagdir で指定されたフォルダーのタグファイル一式。 */
-        Library byFolder(String dir, Node at) {
+        synchronized Library byFolder(String dir, Node at) {
+            // 同じ WAR の全ページで共有する。遅延読込み時の byPath と problems も同じロックで保護する。
+            Library cached = folders.get(dir);
+            if (cached != null) {
+                return cached;
+            }
             String base = dir.endsWith("/") ? dir : dir + "/";
             Library l = new Library("urn:jsptagdir:" + dir);
             for (String p : tool.war.files.keySet()) {
@@ -1256,6 +1283,7 @@ public final class JspAuditEstimator {
                     problems.add(base + "implicit.tld を読めない: " + e);
                 }
             }
+            folders.put(dir, l);
             return l;
         }
 
@@ -1268,8 +1296,10 @@ public final class JspAuditEstimator {
                 t.name = name;
                 l.tags.put(name, t);
             }
-            if (t != null && t.file == null && t.attributes.values().stream().allMatch(a -> a.type == null)) {
+            if (t != null && t.needsInspection) {
+                // 属性のないタグでも成功後の再調査は不要。失敗した場合は次のページでも診断する。
                 inspect(t, at);
+                t.needsInspection = false;
             }
             return t;
         }
@@ -1287,7 +1317,6 @@ public final class JspAuditEstimator {
             t.tryCatch = is(c, "TryCatchFinally");
             t.simple = is(c, "SimpleTag");
             t.jspId = is(c, "JspIdConsumer");
-            t.handler = c.getCanonicalName();
             Map<String, String> setters = new HashMap<>();
             try {
                 for (PropertyDescriptor d : Introspector.getBeanInfo(c).getPropertyDescriptors()) {
@@ -1298,6 +1327,7 @@ public final class JspAuditEstimator {
             } catch (IntrospectionException | LinkageError e) {
                 throw new JspError(CAT_DEPENDENCY, at, "タグのクラス " + c.getName() + " が使う型を読み込めない: " + e);
             }
+            t.handler = c.getCanonicalName();
             for (Attr a : t.attributes.values()) {
                 a.type = setters.get(a.name);
                 if (a.type == null) {

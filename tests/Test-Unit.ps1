@@ -17,6 +17,9 @@ public static class ClassBuilder {
   static void Utf(Stream s, string t) { Utf(s, Encoding.UTF8.GetBytes(t)); }
   // declared: 書き込む code_length、actual: 実際に置く命令 bytes（どちらも long で受け、不正値も作れるようにする）
   public static byte[] Make(long declared, int actual, bool allTags, bool noCode, byte[] methodName) {
+    return WithLine(declared, actual, allTags, noCode, methodName, -1, 0);
+  }
+  public static byte[] WithLine(long declared, int actual, bool allTags, bool noCode, byte[] methodName, int start, int attrLength) {
     MemoryStream s = new MemoryStream();
     U4(s, 0xCAFEBABE); U2(s, 0); U2(s, 65);
     MemoryStream cp = new MemoryStream(); int n = 1;
@@ -44,15 +47,18 @@ public static class ClassBuilder {
       cp.WriteByte(19); U2(cp, 1); n++;            // 23 Module
       cp.WriteByte(20); U2(cp, 1); n++;            // 24 Package
     }
+    int table = n;
+    if (start >= 0) { Utf(cp, "LineNumberTable"); n++; }
     U2(s, n); cp.WriteTo(s);
     U2(s, noCode ? 0x0421 : 0x21); U2(s, 2); U2(s, 4); U2(s, 0); U2(s, 0);
     U2(s, 1);
     U2(s, noCode ? 0x0401 : 0x0009); U2(s, 5); U2(s, 6);
     if (noCode) { U2(s, 0); }
     else {
-      U2(s, 1); U2(s, 7); U4(s, 12L + actual); U2(s, 0); U2(s, 0); U4(s, declared);
+      U2(s, 1); U2(s, 7); U4(s, 12L + actual + (start >= 0 ? 12 : 0)); U2(s, 0); U2(s, 0); U4(s, declared);
       byte[] code = new byte[actual]; if (actual > 0) { code[actual - 1] = 0xB1; } s.Write(code, 0, actual);
-      U2(s, 0); U2(s, 0);
+      U2(s, 0); U2(s, start >= 0 ? 1 : 0);
+      if (start >= 0) { U2(s, table); U4(s, attrLength); U2(s, 1); U2(s, start); U2(s, 10); }
     }
     U2(s, 0);
     return s.ToArray();
@@ -76,6 +82,10 @@ $f = & $parse ([ClassBuilder]::Make(100, 100, $true, $false, $null))
 Add-Case 'D-cp-tags' 'Java 21 までの全定数プールタグ（Long/Double の 2 スロットを含む）' 'T/100/25' "$($f.ThisClass)/$($f.Methods[0].CodeLength)/$($f.ConstantPoolCount)"
 $f = & $parse ([ClassBuilder]::Make(5, 5, $false, $false, [byte[]](0x61, 0xC0, 0x80, 0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80, 0xE3, 0x81, 0x82)))
 Add-Case 'D-mutf8' 'Modified UTF-8（C0 80 の NUL、サロゲート 3 bytes×2、かな）' ("a" + [char]0 + [char]0xD83D + [char]0xDE00 + 'あ') $f.Methods[0].Name
+foreach ($badName in @([byte[]](0xC1, 0x81), [byte[]](0xE0, 0x81, 0x81))) {
+    $why = Test-Throws { & $parse ([ClassBuilder]::Make(5, 5, $false, $false, $badName)) }
+    Add-Case "D-mutf8-invalid-$($badName.Length)" 'ASCII 文字を不正に長く符号化したメソッド名を拒否する' $true ($why -like '*Modified UTF-8*')
+}
 $f = & $parse ([ClassBuilder]::Make(0, 0, $false, $true, $null))
 Add-Case 'D-abstract' 'abstract は Code なしで正当（長さは空）' 'True' ($null -eq $f.Methods[0].CodeLength)
 $good = [ClassBuilder]::Make(1000, 1000, $false, $false, $null)
@@ -85,6 +95,11 @@ Add-Case 'D-truncated' '途中で切れた class（8 箇所）はすべて解析
 Add-Case 'D-trailing' '末尾に余分なデータがある class は解析失敗' $true ((Test-Throws { & $parse ([byte[]]($good + [byte[]](0, 0))) }) -like '*余分*')
 $bad = [byte[]]$good.Clone(); $bad[10] = 99
 Add-Case 'D-unknown-tag' '未知の定数プールタグは解析失敗' $true ((Test-Throws { & $parse $bad }) -like '*未知の定数プールタグ 99*')
+
+$withLine = & $parse ([ClassBuilder]::WithLine(5, 5, $false, $false, $null, 4, 6))
+Add-Case 'D-line-last' 'メソッドの最終バイトから始まる行を読み取る' 4 $withLine.Methods[0].Lines[0].Key
+Add-Case 'D-line-bounds' 'メソッドの範囲外を指す行番号表は解析失敗' $true ((Test-Throws { & $parse ([ClassBuilder]::WithLine(5, 5, $false, $false, $null, 5, 6)) }) -like '*start_pc*')
+Add-Case 'D-line-length' '行番号表の宣言長と行数が一致しなければ解析失敗' $true ((Test-Throws { & $parse ([ClassBuilder]::WithLine(5, 5, $false, $false, $null, 0, 5)) }) -like '*LineNumberTable*')
 
 # --- しきい値 ---
 Add-Case 'U-threshold-bytes' '既定しきい値の下限 bytes' '52428,58982,62259' (([JspAudit.Thresholds]::MinBytes(80), [JspAudit.Thresholds]::MinBytes(90), [JspAudit.Thresholds]::MinBytes(95)) -join ',')
@@ -155,17 +170,32 @@ $file = $null; $line = 0
 $r = foreach ($j in 10, 13, 24, 25, 29, 99) { if ($sm.Find($j, [ref]$file, [ref]$line)) { "$file`:$line" } else { 'なし' } }
 Add-Case 'U-smap' 'SMAP の行対応（ファイル切替・繰返し・増分）' '/view/a.jsp:1,/WEB-INF/h.jspf:7,/view/a.jsp:3,/view/a.jsp:4,/view/a.jsp:4,なし' ($r -join ',')
 
+$wide = [JspAudit.Smap]::Parse("SMAP`na.java`nJSP`n*S JSP`n*F`n0 a.jsp`n1 b.jsp`n*L`n1#0,2:9,2147483647`n2#1:11`n*E`n")
+Add-Case 'U-smap-wide' 'SMAP の範囲が 32 ビットを超えても正しい行を引ける' 'True//a.jsp/1' "$($wide.Find(10, [ref]$file, [ref]$line))/$file/$line"
+Add-Case 'U-smap-narrow' '重なる SMAP は狭い方を採用する' 'True//b.jsp/2' "$($wide.Find(11, [ref]$file, [ref]$line))/$file/$line"
+
+$parts = [JspAudit.Smap]::Attribute($withLine.Methods[0], $wide)
+Add-Case 'U-smap-bounded' '大きな SMAP でも実際の行番号までを集計し、命令長の合計を保つ' '4/1//a.jsp' "$($parts[0].Bytes)/$($parts[1].Bytes)/$($parts[1].File)"
+
 # --- 受動走査 ---
 $text = "<%-- <%@ include file=`"no.jspf`" %> --%>`n<%@ include file='h.jspf' %>`n<% String s = `"<%@ include file=x`"; %>`n<jsp:include page=`"/b.jsp?a=1`"/>`n<jsp:directive.include file=`"i.jspf`"/><%@ page pageEncoding=`"UTF-8`" %>"
 $s = [JspAudit.JspScanner]::Scan([Text.Encoding]::UTF8.GetBytes($text), $null, $false)
 Add-Case 'U-scan' '受動走査はコメントとスクリプトレットの中を拾わない' 'h.jspf@2,/b.jsp?a=1@4,i.jspf@5/UTF-8' ((($s.Items | ForEach-Object { "$($_.Value)@$($_.Line)" }) -join ',') + '/' + $s.DeclaredEncoding)
 
+$text = "<%-- <%@ page pageEncoding='Shift_JIS' %> --%>`r<%@ page pageEncoding='UTF-8' %>`r<%@ include file='日本語.jspf' %>"
+$s = [JspAudit.JspScanner]::Scan([Text.Encoding]::UTF8.GetBytes($text), $null, $false)
+Add-Case 'U-scan-comment' 'コメント中の文字コード指定を無視し、CR 改行の参照行を数える' 'UTF-8/日本語.jspf/3' "$($s.DeclaredEncoding)/$($s.Items[0].Value)/$($s.Items[0].Line)"
+$text = "<!-- <?xml version='1.0' encoding='Shift_JIS'?> <jsp:directive.page pageEncoding='Shift_JIS'/> --><![CDATA[<jsp:directive.page pageEncoding='MS932'/>]]><jsp:directive.page pageEncoding='UTF-8'/>"
+$s = [JspAudit.JspScanner]::Scan([Text.Encoding]::UTF8.GetBytes($text), $null, $true)
+Add-Case 'U-scan-xml-comment' 'XML コメントと CDATA の内部は文字コードの決定に使わない' 'UTF-8' $s.DeclaredEncoding
+
 # --- 帳票の文字列 ---
 Add-Case 'U-xml-escape' 'XML 禁止文字・_xHHHH_ 表記・改行の処理' '&lt;a&gt;&amp;_x0001_|_x005F_x0041_|1&#10;2|_xD800_' ([JspAudit.Workbook]::Escape("<a>&" + [char]1 + '|_x0041_|' + "1`r`n2|" + [char]0xD800) -replace "`n", '&#10;')
 Add-Case 'U-letter' '列名' 'A,Z,AA,XFD' (([JspAudit.Sheet]::Letter(1), [JspAudit.Sheet]::Letter(26), [JspAudit.Sheet]::Letter(27), [JspAudit.Sheet]::Letter(16384)) -join ',')
-foreach ($c in @(@('a/b.jsp', ''), @('../x.jsp', '..'), @('a/../../x', '..'), @('/abs', '絶対パス'), @('C:/x', 'ドライブ'), @('a\b', '逆斜線'))) {
+foreach ($c in @(@('a/b.jsp', ''), @("a`rpage.jsp", '改行'), @("b`tpage.jsp", 'タブ'), @('../x.jsp', '..'), @('a/../../x', '..'), @('/abs', '絶対パス'), @('C:/x', 'ドライブ'), @('a\b', '逆斜線'))) {
     $m = [JspAudit.Archive]::CheckPath($c[0])
-    Add-Case "U-path-$($c[0])" "展開パスの検査: $($c[0])" $true $(if ($c[1]) { "$m" -like "*$($c[1])*" } else { $null -eq $m })
+    $display = $c[0].Replace("`r", '\r').Replace("`t", '\t')
+    Add-Case "U-path-$display" "展開パスの検査: $display" $true $(if ($c[1]) { "$m" -like "*$($c[1])*" } else { $null -eq $m })
 }
 $j = [JspAudit.Json]::Parse('{"a":[1,2.5,"\u3042\n",true,null],"b":{"c":-9007199254740993}}')
 Add-Case 'U-json' 'JSON の読取り（整数の桁落ちなし）' "2.5/あ/-9007199254740993" "$($j.a[1])/$($j.a[2].Trim())/$($j.b.c)"
@@ -189,6 +219,82 @@ try {
     Add-Case 'U-settings-dmr' 'jboss-cli の出力（DMR 形式）を読む' 'false/17/${x:true}/False' "$($x.Values['mapped-file'])/$($x.Values['source-vm'])/$($x.Values['trim-spaces'])/$($x.Values.ContainsKey('scratch-dir'))"
 
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    # 循環の上流と下流、参照先が重なる経路、単独の循環を同じ WAR に入れる。
+    $war = Join-Path $tmp 'graph.war'
+    $file = [IO.Compression.ZipFile]::Open($war, 'Create')
+    try {
+        $graph = [ordered]@{ entry = 'left','right'; left = 'leaf'; right = 'leaf','a'; a = 'b'; b = 'a','leaf'; leaf = @(); self = 'self' }
+        foreach ($name in $graph.Keys) {
+            $writer = New-Object IO.StreamWriter($file.CreateEntry("$name.jsp").Open())
+            try { foreach ($child in $graph[$name]) { $writer.WriteLine("<%@ include file='$child.jsp' %>") } } finally { $writer.Dispose() }
+        }
+    } finally { $file.Dispose() }
+    $inventory = [JspAudit.WarInventory]::Open($war, (Join-Path $tmp 'copy.war'), (Join-Path $tmp 'input'), $false, (New-Object JspAudit.ArchiveLimits), $null, [Threading.CancellationToken]::None)
+    $reachable = @($graph.Keys | Where-Object { $inventory.CycleOf("/$_.jsp") } | Sort-Object)
+    Add-Case 'U-include-cycle' '循環へ到達するページだけに循環経路を記録する' 'a,b,entry,right,self' ($reachable -join ',')
+    $edges = @($inventory.Passive | Where-Object { $_.Resolution -like '循環*' } | ForEach-Object { "$($_.Parent)>$($_.Child)" } | Sort-Object)
+    Add-Case 'U-include-edges' '循環内の全参照を表示し、入出経路は含めない' '/a.jsp>/b.jsp,/b.jsp>/a.jsp,/self.jsp>/self.jsp' ($edges -join ',')
+
+    $limit = New-Object JspAudit.ArchiveLimits
+    $limit.MaxTotalBytes = 1
+    $why = Test-Throws { [JspAudit.Archive]::new($war, $limit) }
+    $access = Test-Throws { [IO.File]::Open($war, 'Open', 'Read', 'None').Dispose() }
+    Add-Case 'U-war-close' '展開サイズを超えた WAR を拒否した直後に排他で開ける' 'True/例外なし' "$($why -like '*合計が上限*')/$access"
+
+    # 実測・推定の一部にしか結果がない場合の帳票を、JDK を使わずに検査する。
+    $options = New-Object JspAudit.AuditOptions
+    $options.WarPath = $war; $options.Compile = $true
+    $run = [JspAudit.AuditRun]::new($options)
+    $run.War = New-Object JspAudit.WarInventory
+    $page = New-Object JspAudit.SourceItem
+    $page.Container = 'WAR'; $page.EntryPath = 'test.jsp'; $page.WebPath = '/test.jsp'; $page.IsPage = $true
+    $run.War.Items.Add($page)
+    foreach ($id in 'estOld', 'estNew') {
+        $lane = New-Object JspAudit.Lane
+        $lane.Id = $id; $lane.Title = "推定 $id"; $lane.Requested = $true; $lane.Kind = [JspAudit.Lane]::Estimate
+        $lane.Side = $id.Substring(3).ToLowerInvariant(); $lane.Engine = [JspAudit.Json]::Parse('{}')
+        $unit = New-Unit $id $over $null
+        $unit.Source = $page; $unit.Key = $page.Key; $unit.Area = 'ページ本体'
+        $lane.Units[$page.Key] = $unit
+        $run.Lanes.Add($lane)
+    }
+    function Read-TestReport($Run, [string]$Name) {
+        $Run.Comparisons.Clear()
+        [JspAudit.Comparer]::new($Run).Build()
+        $book = [JspAudit.Workbook]::new((Join-Path $tmp $Name))
+        $path = Join-Path $tmp "$Name.xlsx"
+        try { [JspAudit.Report]::new($Run, $book).Build(); $book.Save($path) } finally { $book.Dispose() }
+        Read-Xlsx $path
+    }
+    $kanji = [char]::ConvertFromUtf32(0x20BB7)
+    $run.Notices.Add(('名' + $kanji + $kanji + 'あ' + $kanji) * 100)
+    $sheets = Read-TestReport $run 'over'
+    $run.Notices.Clear()
+    $summary = ($sheets['01_調査概要'].Values | ForEach-Object { $_[1] }) -join ''
+    Add-Case 'U-report-wrap' '調査概要の改行で補助漢字のサロゲートペアを分断しない' 300 ([regex]::Matches($summary, $kanji).Count)
+    Add-Case 'U-report-over' '超過だけで最大値がない場合も、超過の有無を判定不能と書かない' 'True/False' "$($summary -like '*上限超過*')/$($summary -like '*上限を超えるか判定できません*')"
+
+    $old = $run.RefOldLane.Units[$page.Key]; $old.State = $ok; $old.Level = '通常'; $old.Max = 100
+    $new = $run.RefNewLane.Units[$page.Key]; $new.State = $ng; $new.Level = '判定不可'; $new.Detail = '構文エラー'
+    $diag = New-Object JspAudit.Diagnostic
+    $diag.LaneId = 'estNew'; $diag.UnitKey = $page.Key; $diag.Category = '構文エラー'; $diag.Advice = '構文を確認'; $diag.JspFile = $page.Key; $diag.JspLine = 42
+    $new.Diagnostics.Add($diag)
+    $old.State = $ng; $old.Max = $null; $old.Level = '判定不可'; $old.Detail = '構文エラー'
+    $failed = Read-TestReport $run 'failed'
+    $summary = ($failed['01_調査概要'].Values | ForEach-Object { $_[1] }) -join ''
+    Add-Case 'U-report-no-estimate' '推定が全件失敗したときに「注意以上の対象はない」と書かない' 'True/False' "$($summary -like '*推定できた対象がありません*')/$($summary -like '*注意以上の対象はありません*')"
+    $old.State = $ok; $old.Max = 100; $old.Level = '通常'; $old.Detail = $null
+    $existing = New-Object JspAudit.Lane
+    $existing.Kind = [JspAudit.Lane]::Existing; $existing.Id = 'existWar'; $existing.Requested = $true; $existing.Title = '事前コンパイル済み'
+    $unit = New-Unit 'existWar' $ok 90; $unit.Source = $page; $unit.Key = $page.Key
+    $existing.Units[$page.Key] = $unit
+    $run.Lanes.Add($existing)
+    $sheets = Read-TestReport $run 'mixed'
+    $review = @(Get-Table $sheets['03_優先調査'] 3)[0]
+    Add-Case 'U-report-review' '新版の失敗について旧版の成功値を載せず、新版の診断位置と対処を示す' '推定 estNew/False/True' "$($review['測定方式'])/$($review.ContainsKey('最大 M'))/$($review['次に確認する箇所'] -like '*42 行目*構文を確認*')"
+    $diffs = @(Get-Table $sheets['04_JSP一覧'] 3 | Where-Object { $_.ContainsKey('既存 class との差 M') })
+    Add-Case 'U-report-estimate-diff' '推定値から WAR 内の実測値を引いた差を表示しない' 0 $diffs.Count
+
     $zip = Join-Path $tmp 'duplicate.zip'
     $file = [IO.Compression.ZipFile]::Open($zip, 'Create')
     try {
