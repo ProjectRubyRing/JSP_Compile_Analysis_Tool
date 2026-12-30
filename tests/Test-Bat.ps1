@@ -8,7 +8,7 @@ Import-Module (Join-Path $PSScriptRoot 'lib\TestLib.psm1') -Force -DisableNameCh
 Start-TestGroup 'Bat' $ResultDir
 $dir = Join-Path $WorkRoot ('試験 用 (A&B) 100% ' + [guid]::NewGuid().ToString('N').Substring(0, 6))
 [void][IO.Directory]::CreateDirectory($dir)
-foreach ($n in 'Start-JspAudit.bat', 'JspAudit.ps1', 'modules', 'src', 'docs', 'engine') { Copy-Item -LiteralPath (Join-Path $ToolRoot $n) -Destination $dir -Recurse }
+foreach ($n in 'Start-JspAudit.bat', 'JspAudit.ps1', 'modules', 'src', 'engine') { Copy-Item -LiteralPath (Join-Path $ToolRoot $n) -Destination $dir -Recurse }
 $bat = Join-Path $dir 'Start-JspAudit.bat'
 [void](& (Join-Path $PSScriptRoot 'New-TestWar.ps1') -OutDir (Join-Path $dir '入力 (WAR&JSP)') -Name empty, container)
 
@@ -59,4 +59,5 @@ Add-Case 'G-bat-alone' 'ZIP を展開せずに実行したとき、展開を促�
 [IO.File]::Move((Join-Path $dir 'modules\JspAudit.Core.psm1'), (Join-Path $dir 'plan.moved'))
 $r = Start-Bat $bat '' 'RemoteSigned' ''
 Add-Case 'G-incomplete' 'ファイルが欠けているとき、画面を開かず理由を示して 4 を返す' 'True/4' "$($r.Text -like '*modules\JspAudit.Core.psm1 がありません。ZIP をすべて展開してから*')/$($r.Exit)"
+Add-Case 'G-startup-help' 'docs がなくても起動失敗時の案内と終了コードを示す' $true ($r.Text -like '*画面を開けませんでした*起動できないとき*exit code = 4*')
 Complete-TestGroup

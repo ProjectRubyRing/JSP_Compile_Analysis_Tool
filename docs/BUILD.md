@@ -12,6 +12,7 @@ powershell.exe -NoProfile -File build\Build.ps1 -Task DistZip
 
 - 必須ファイルの有無、バイナリの混入、パス長、スクリプトの文字コードと改行を検査します。PowerShell は UTF-8（BOM 付き）、BAT は ASCII、いずれも CRLF です。
 - 起動ファイル、ソース、定義、説明書、ビルドと試験のスクリプト、試験用の依存一覧を収録します。各ファイルの相対パスと SHA-256 は ZIP 内の `FILES.sha256` に記録します。
+- 起動時の案内は `JspAudit.ps1` 末尾のコメントにあります。実行ポリシーで起動できない場合も、BAT は該当する案内を文字列として読み取ります。
 - EAP の製品ファイル、試験結果、取得キャッシュ、生成した WAR・JAR は配布しません。配布 ZIP の作成に JDK やネットワーク接続は不要です。
 
 ## 2. 解析時のビルド
@@ -53,6 +54,8 @@ powershell.exe -NoProfile -File tests\Run-Tests.ps1 -JdkHome "D:\jdk-21" -Offlin
 ```
 
 `-Group` で対象を絞れます。例えば `Modes-Estimate` は推定誤差と状態の比較、`Modes-Zip` は ZIP の種類・版・不足・破損・再利用、`Compile` はコンパイル結果と帳票の照合を行います。
+
+`Compile` では両版それぞれで基準と 7 通りの JSP 設定を試し、翻訳器が返す実効値、各バイト数の差、上限超過からの回復と構文エラーの区別、対策用コマンドを JSON と Excel で確認します。`Bat` は docs を含めない構成で起動案内を検査します。通常の解析と同様、全条件の試験には基準だけの試験より長い時間がかかります。
 
 ## 4. 製品 ZIP と実機を使う試験
 

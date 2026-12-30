@@ -58,6 +58,8 @@ param(
     [int]$TimeoutSeconds = 300,
     [switch]$KeepWork,
     [switch]$SaveJava,
+    # 基準だけを測定し、設定別の再コンパイルを省く
+    [switch]$SkipSettingComparison,
     # 環境チェックだけを行う
     [switch]$CheckOnly,
     # 完了後に結果の場所を JSON で標準出力へ書く（自動テスト用）
@@ -142,3 +144,58 @@ if ($PassThruJson) {
     Write-Output ('JSPAUDIT-RESULT ' + (ConvertTo-Json -Compress @{ excel = $run.ExcelPath; json = $run.JsonPath; output = $run.OutputDir; work = $run.WorkDir; exit = $run.ExitCode }))
 }
 exit $run.ExitCode
+
+<#
+Start-JspAudit.bat は実行ポリシーによって起動できない場合にも、以下の案内を文字列として読み取る。
+
+[startup-10]
+この PC では、PowerShell スクリプトの実行が無効になっています（Windows の初期状態です）。
+
+今回の起動に限って、スクリプトの実行を許可して画面を開きますか？
+PC の設定は変わりません。次に起動するときも、同じ確認が出ます。
+
+  Y … 許可して開く
+  N … 開かない
+
+[startup-11]
+この PC では、PowerShell スクリプトの実行が無効になっています（Windows の初期状態です）。
+コマンドラインで使うときは、powershell.exe に -ExecutionPolicy RemoteSigned を付けて
+JspAudit.ps1 を直接実行してください。その回だけ許可され、PC の設定は変わりません。
+
+  powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File JspAudit.ps1 -Cli -War <WAR> ...
+
+[startup-12]
+組織の設定（グループポリシーなど）により、このツールのスクリプトを実行できません。
+
+このツールのスクリプトには、デジタル署名がありません。
+情報システム部門に、このフォルダーのスクリプトの実行許可（署名またはパスの規則）を依頼してください。
+
+[startup-13]
+このツールのファイルに、「インターネットから入手した」という印が付いているため、開けません。
+
+次の手順で、展開し直してください。
+
+  1. 入手した ZIP を右クリックし、「プロパティ」を開く
+  2. 「許可する」（または「ブロックの解除」）にチェックを付けて「OK」を押す
+  3. ZIP を右クリックし、「すべて展開」を選ぶ
+  4. 新しく展開したフォルダーの Start-JspAudit.bat を実行する
+
+入手元を信頼できない場合は、実行しないでください。
+
+[startup-help]
+==============================================================
+ 画面を開けませんでした
+==============================================================
+
+上に表示された内容を確認してください。よくある原因は次のとおりです。
+
+・ZIP をすべて展開していない
+  ZIP を右クリックし「すべて展開」してから、展開先の Start-JspAudit.bat を実行してください。
+
+・ウイルス対策ソフトやアプリケーション制御（WDAC / AppLocker）が止めている
+  「制限付き言語モード」「補助コードを読み込めません」と表示されます。
+  情報システム部門に、このフォルダーのスクリプトと csc.exe の実行許可を依頼してください。
+
+終了コード 4 は指定や環境の誤り、5 はこの PC の制約で実行できないことを表します。
+くわしくは README.md の「起動できないとき」を参照してください。
+#>

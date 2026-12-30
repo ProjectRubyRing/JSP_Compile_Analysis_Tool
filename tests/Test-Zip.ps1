@@ -35,6 +35,7 @@ Add-Case 'A-zip-extract' '日本語・空白・括弧・& を含む場所へ全�
 $bin = @(Get-ChildItem -LiteralPath $tool -Recurse -File | Where-Object { [Array]::IndexOf([IO.File]::ReadAllBytes($_.FullName), [byte]0) -ge 0 })
 $jars = @(Get-ChildItem -LiteralPath $tool -Recurse -Filter *.jar)
 Add-Case 'A-zip-text' '配布ファイルはすべてテキスト' 0 $bin.Count
+Add-Case 'A-zip-startup' '配布物に起動用の外部メッセージを含めない' 0 @(Get-ChildItem -LiteralPath (Join-Path $tool 'docs') -Filter 'startup-*.txt').Count
 Add-Case 'A-zip-clean' 'JAR・取得キャッシュ・作業データ・WAR を含まない' '0/False/0' "$($jars.Count)/$((Test-Path -LiteralPath (Join-Path $tool 'build\cache')) -or (Test-Path -LiteralPath (Join-Path $tool 'dist')))/$(@(Get-ChildItem -LiteralPath $tool -Recurse -File | Where-Object { $_.Extension -in '.war', '.log', '.class' }).Count)" "$($jars.Count) 個の JAR"
 
 # 配布先にあるツールだけで実行する。
@@ -62,13 +63,15 @@ $u = Get-Unit $d 'estNew' '/a.jsp'
 Add-Case 'A-zip-compile' '配布 ZIP と JDK だけで、メソッド長の推定に成功する' '0/完全測定/True' "$($r.Exit)/$($u.state)/$($u.max -gt 0)" "M=$($u.max)、$($r.Info.excel)"
 # CLI と各版の JVM を実際の PID で照合する。コマンド行の部分一致で別の試験を拾わない。
 $seen[[string]$run.ProcessId] = $true
+$launches = 0
 foreach ($log in Get-ChildItem -LiteralPath (Join-Path $r.Info.output 'logs') -Filter 'engine_*.log') {
     foreach ($line in Get-Content -LiteralPath $log.FullName -Encoding UTF8) {
-        if ($line -match '^==== JVM PID (\d+)$') { $seen[$Matches[1]] = $true }
+        if ($line -match '^==== JVM PID (\d+)$') { $seen[$Matches[1]] = $true; $launches++ }
     }
 }
 $talk = @($seen.Keys | Where-Object { $connections.ContainsKey($_) })
-Add-Case 'A-zip-offline' "CLI と測定用 JVM の TCP 接続を確認する（$samples 回採取）" '3/0' "$($seen.Count)/$($talk.Count)"
+# 終了済み JVM の PID は再利用される場合がある。起動数は各ログから数える。
+Add-Case 'A-zip-offline' "CLI と両版各 8 条件の JVM の TCP 接続を確認する（$samples 回採取）" '16/0' "$launches/$($talk.Count)"
 Add-Case 'A-zip-jdk' '推定プログラムを作業フォルダーに作る' 1 (@(Get-ChildItem -LiteralPath $work -Recurse -Filter 'jspaudit-estimator.jar').Count)
 Add-Case 'A-zip-readonly' '実行しても、展開したファイルは変わらず、増えない' "$count/0" "$(@(Get-ChildItem -LiteralPath $tool -Recurse -File).Count)/$(Test-Files)"
 $net = @(Get-ChildItem -LiteralPath (Join-Path $tool 'src'), (Join-Path $tool 'modules'), (Join-Path $tool 'JspAudit.ps1') -Recurse -File | Select-String -Pattern 'WebClient|HttpClient|WebRequest|TcpClient|java\.net\.(Socket|http|HttpURLConnection)|openConnection|Invoke-RestMethod' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })

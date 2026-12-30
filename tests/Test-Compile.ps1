@@ -16,7 +16,7 @@ $war = Join-Path $wars 'main.war'
 $hash = (Get-FileHash -LiteralPath $war).Hash
 
 [void](& (Join-Path $PSScriptRoot 'New-TestWar.ps1') -OutDir $wars -Name steps)
-$stepRun = Start-Audit @{ War = (Join-Path $wars 'steps.war'); OutDir = (Join-Path $WorkRoot 'out-steps'); WorkDir = (Join-Path $WorkRoot 'work-steps'); Java = $JdkHome; TrustWar = $true; OldZip = $zips.OldZip; NewZip = $zips.NewZip } $ToolRoot
+$stepRun = Start-Audit @{ War = (Join-Path $wars 'steps.war'); OutDir = (Join-Path $WorkRoot 'out-steps'); WorkDir = (Join-Path $WorkRoot 'work-steps'); Java = $JdkHome; TrustWar = $true; OldZip = $zips.OldZip; NewZip = $zips.NewZip; SkipSettingComparison = $true } $ToolRoot
 $r = Invoke-Audit @{ War = $war; OutDir = (Join-Path $WorkRoot 'out-compile'); WorkDir = (Join-Path $WorkRoot 'work-compile'); Java = $JdkHome; TrustWar = $true; OldZip = $zips.OldZip; NewZip = $zips.NewZip; KeepWork = $true; SaveJava = $true } $ToolRoot
 $d = $r.Data
 $ev = $r.Info.json
@@ -84,6 +84,7 @@ Add-Case 'E-newly' 'ZIP の実測で「旧構成で成功 → 新構成で超過
 Add-Case 'E-java-saved' '失敗した生成 Java を残せる' $true (Test-Path -LiteralPath (Join-Path $r.Info.output 'generated-java\new\org.apache.jsp.limit.over_jsp.java'))
 
 $s = Wait-Audit $stepRun
+Add-Case 'E-skip-trials' '基準だけを測る指定では追加の JVM を起動せず、成功候補も出さない' '0/2/0' "$($s.Data.settingTrials.Count)/$(@(Get-ChildItem (Join-Path $s.Info.output 'logs') -Filter 'engine_*.log').Count)/$(@($s.Data.newVersionRemedies | Where-Object { $_.recommended }).Count)"
 foreach ($l in 'old', 'new') {
     $units = (Get-Lane $s.Data $l).units
     $ok = @($units | Where-Object { $_.state -eq '完全測定' } | ForEach-Object { $_.max } | Sort-Object); $over = @($units | Where-Object { $_.state -like '上限超過*' })
@@ -142,7 +143,42 @@ $wrong = @($t6 | Where-Object { $_.ContainsKey('code_length') -and ($_['残り']
 Add-Case 'G-derived' '06 の残りと使用率（丸め前の値）を再計算して一致' 0 $wrong
 $lost = @(foreach ($s in $book.Values) { foreach ($c in $s.Values) { if ($c[0] -eq 's' -and $c[1] -match '\?\?') { $c[1] } } })
 Add-Case 'G-names' '日本語のファイル名が ? に化けた値を、どのシートにも出さない' 0 $lost.Count ($lost -join ' / ')
-Add-Case 'G-sheets' '9 シートがそろう' '01_調査概要,02_版間比較,03_優先調査,04_JSP一覧,05_クラス明細,06_メソッド明細,07_取込関係,08_エラー・未測定,09_実行条件' (@($book.Keys) -join ',')
+Add-Case 'G-sheets' '基準の 9 シートと設定比較・対策の 2 シートがそろう' '01_調査概要,02_版間比較,03_優先調査,04_JSP一覧,05_クラス明細,06_メソッド明細,07_取込関係,08_エラー・未測定,09_実行条件,10_設定別比較,11_新版の失敗対策' (@($book.Keys) -join ',')
+$t10 = @(Get-Table $book['10_設定別比較'] 3)
+$t11 = @(Get-Table $book['11_新版の失敗対策'] 3)
+$variants = '基準,①,②,③,①②,①③,②③,①②③'
+Add-Case 'G-trial-rows' '10 に対象ごとに基準と 7 通りがあり、11 に新版の全失敗を載せる' "$($d.comparisons.Count * 8)/$(@($e.units | Where-Object { $_.state -like '*失敗' }).Count)" "$($t10.Count)/$($t11.Count)"
+foreach ($side in 'old', 'new') {
+    $trials = @($d.settingTrials | Where-Object { $_.lane -eq $side })
+    Add-Case "E-trials-$side" '各条件を専用の JVM と作業場所で実行する' "$variants/8" "$(($trials.variant) -join ',')/$(@($trials | Where-Object { (Test-Path -LiteralPath $_.log) -and (Test-Path -LiteralPath (Join-Path $r.Info.work ('lane_' + $_.id + '\scratch'))) }).Count)"
+    $bad = 0
+    foreach ($trial in $trials) {
+        $flags = @($trial.units | Where-Object { $_.key -ceq '/limit/near-95.jsp' })[0].effective
+        if ($flags['mapped-file'] -ne ($trial.variant -notlike '*①*') -or $flags['generate-strings-as-char-arrays'] -ne ($trial.variant -like '*②*') -or $flags['tag-pooling'] -ne ($trial.variant -notlike '*③*')) { $bad++ }
+        $named = @($trial.units | Where-Object { $_.key -ceq '/named/entry.page' })[0]
+        if ($named.detail -notlike '*jsp-file*' -or $named.max -ne (Get-Unit $d $side $named.key).max) { $bad++ }
+        foreach ($u in $trial.units) {
+            $base = Get-Unit $d $side $u.key
+            foreach ($p in @(@('max','diffMax'), @('jspService','diffJspService'), @('mainBytes','diffMainBytes'), @('totalBytes','diffTotalBytes'))) {
+                $expected = if ($trial.variant -ne '基準' -and $base.state -eq '完全測定' -and $u.state -eq '完全測定' -and $null -ne $base[$p[0]] -and $null -ne $u[$p[0]]) { $u[$p[0]] - $base[$p[0]] } else { $null }
+                if ("$expected" -ne "$($u[$p[1]])") { $bad++ }
+            }
+        }
+    }
+    Add-Case "E-effective-$side" 'Jastow の実効値と各設定での全差分を検算。jsp-file 専用のページには適用しない' 0 $bad
+}
+$near = @($t10 | Where-Object { $_['対象パス'] -eq '/limit/near-95.jsp' -and $_['組合せ'] -eq '①' })[0]
+Add-Case 'G-mapped' '① で両版の M が減少。新−旧は同じ条件で計算する' 'True/True/True' "$($near['8.1.0 差 M'] -lt 0)/$($near['8.1.9 差 M'] -lt 0)/$($near['新−旧 M'] -eq ($near['8.1.9 最大 M'] - $near['8.1.0 最大 M']))"
+$over = @($t10 | Where-Object { $_['対象パス'] -eq '/limit/over.jsp' -and $_['組合せ'] -eq '①' })[0]
+$fix = @($t11 | Where-Object { $_['対象パス'] -eq '/limit/over.jsp' })[0]
+$best = @($t10 | Where-Object { $_['対象パス'] -eq '/limit/over.jsp' -and $_['組合せ'] -eq $fix['第一候補'] })[0]
+Add-Case 'G-remedy' '上限超過から回復したら、成功した設定とバイト数、CLI を提示し、測れない差は空欄にする' "成功/False/True/$($best['8.1.9 最大 M'])/True" "$($over['8.1.9 コンパイル'])/$($over.ContainsKey('8.1.9 差 M'))/$($fix['成功した組合せ'] -like '*①*')/$($fix['候補の最大 M'])/$($fix['第一候補の jboss-cli コマンド（基準に追加）'] -like '/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute*')" $fix['成功した組合せ']
+$syntax = @($d.newVersionRemedies | Where-Object { $_.key -eq '/error/syntax.jsp' })[0]
+$cmd = '/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute(name=generate-strings-as-char-arrays, value=true)'
+Add-Case 'G-best' '同じ新規失敗数の候補では設定数を優先し、単独で M が最小の②を案内する' "②/$cmd" "$($fix['第一候補'])/$($fix['第一候補の jboss-cli コマンド（基準に追加）'])"
+$jump = @($t10 | Where-Object { $_['対象パス'] -eq '/limit/jump.jsp' -and $_['組合せ'] -eq '基準' })[0]
+Add-Case 'G-trial-version-diff' '10 の版間差が 02 と同じ符号・大きさになる' (@($d.comparisons | Where-Object { $_.key -eq '/limit/jump.jsp' })[0].diffMax) $jump['新−旧 M']
+Add-Case 'G-no-remedy' '7 通りとも構文エラーなら設定を勧めず原因別の対処を示す' '0/True/True' "$($syntax.candidates.Count)/$($null -eq $syntax.commands)/$($syntax.advice -like '*7 通りすべて*記述を直す*')"
 $c = @($d.comparisons | Where-Object { $_.key -eq '/limit/new-over.jsp' })[0]
 Add-Case 'E-product-newly' 'ZIP で「8.1.0 で成功 → 8.1.9 でメソッド長超過」' '1/61951/上限超過・コンパイル失敗/差は空欄' "$($c.priority)/$((Get-Unit $d 'old' $c.key).max)/$((Get-Unit $d 'new' $c.key).state)/$(if ($null -eq $c.diffMax) { '差は空欄' } else { $c.diffMax })" $c.reason
 $c = @($d.comparisons | Where-Object { $_.key -eq '/limit/jump.jsp' })[0]

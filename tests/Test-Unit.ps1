@@ -208,6 +208,11 @@ try {
     $x = [JspAudit.JspSettings]::Load($xml, $null)
     $e = @{}; foreach ($v in $x.Effective($null, $null)) { $e[$v.Name] = $v }
     Add-Case 'U-settings-container' '既定の servlet-container の jsp-config を読む' 'web/false' "$($x.Container)/$($e['mapped-file'].Value)"
+    $all = [JspAudit.JspVariant]::All[-1]
+    $commands = $all.Commands('default') -split "`n"
+    $expected = @('mapped-file, value=false','generate-strings-as-char-arrays, value=true','tag-pooling, value=false') | ForEach-Object { "/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute(name=$_)" }
+    Add-Case 'U-settings-all' '①②③ の jboss-cli コマンドと順序' ($expected -join '/') ($commands -join '/')
+    Add-Case 'U-settings-cli-name' '改行を含む名前をコマンドに埋め込まない' $false ($all.Commands("bad`ncommand") -like '*bad*')
     Add-Case 'U-settings-expr-default' '既定値付きの式は、その値を仮採用して明示' 'true/未解決の式。式に書かれた既定値を仮に採用' "$($e['trim-spaces'].Value)/$($e['trim-spaces'].Note)"
     Add-Case 'U-settings-expr' '既定値のない式は製品既定を仮採用して明示' 'false/True' "$($e['optimize-scriptlets'].Value)/$($e['optimize-scriptlets'].Note -like '未解決の式*')"
     Add-Case 'U-settings-keep' 'ツールによる変更を区別' 'true/True' "$($e['keep-generated'].Value)/$($e['keep-generated'].Note -like 'ツールによる変更*')"

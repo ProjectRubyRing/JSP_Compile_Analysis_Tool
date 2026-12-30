@@ -331,6 +331,9 @@ namespace JspAudit
         public List<string> ExtraModules = new List<string>();
         public List<string> SystemProperties = new List<string>();
         public List<Setting> Settings = new List<Setting>();
+        public string Container = "default";
+        public readonly List<SettingTrial> Trials = new List<SettingTrial>();
+        internal bool IsTrial;
         public List<string> Evidence = new List<string>();
         public List<string> Warnings = new List<string>();
         public EapInfo Eap;
@@ -4673,8 +4676,14 @@ namespace JspAudit
                 d.Category = Classifier.Dependency;
                 d.Message = "外部モジュールまたは JAR を読み込めない: " + p[0] + (p.Length > 1 ? "（" + p[1] + "）" : "");
                 d.Advice = "「追加モジュール」にモジュールの場所を指定してください。";
-                run.AddProblem(d);
+                ReportProblem(d);
             }
+        }
+
+        private void ReportProblem(Diagnostic d)
+        {
+            if (lane.IsTrial) { lane.Warnings.Add(d.Message); }
+            else { run.AddProblem(d); }
         }
 
         private void WebProblems(Dictionary<string, object> e)
@@ -4687,7 +4696,7 @@ namespace JspAudit
                     d.Category = Classifier.Tld;
                     d.Message = p;
                     d.Advice = "該当する記述子を確認する。影響するタグを使う JSP の結果に注意する";
-                    run.AddProblem(d);
+                    ReportProblem(d);
                 }
             }
         }
@@ -6141,6 +6150,7 @@ namespace JspAudit
         public int UnitTimeoutSeconds = 300;
         public bool KeepWork;
         public bool SaveJava;
+        public bool SkipSettingComparison;
         public string ModeLabel;
         public List<string> ModeReasons = new List<string>();
         /// <summary>報告用の実行環境（OS、PowerShell など）。</summary>
@@ -6243,6 +6253,7 @@ namespace JspAudit
         public List<Lane> Lanes = new List<Lane>();
         public List<Diagnostic> Problems = new List<Diagnostic>();
         public List<Comparison> Comparisons = new List<Comparison>();
+        public readonly List<SettingRemedy> Remedies = new List<SettingRemedy>();
         public Lane OldLane;
         public Lane NewLane;
         public Lane RefOldLane;
@@ -6417,7 +6428,7 @@ namespace JspAudit
         {
             int pages = War.Items.FindAll(delegate(SourceItem s) { return s.IsPage; }).Count;
             List<Lane> compile = Options.Compile ? Lanes.FindAll(delegate(Lane l) { return l.Requested && l.Status != "失敗" && l.Kind != Lane.Existing; }) : new List<Lane>();
-            Progress.SetTotal(pages * compile.Count);
+            Progress.SetTotal(pages * compile.Count * (Options.SkipSettingComparison ? 1 : JspVariant.All.Length));
             if (War.Extracted)
             {
                 ResourceList = Path.Combine(WorkDir, "resources.tsv");
@@ -6429,18 +6440,43 @@ namespace JspAudit
                 if (l.Status == "失敗") { continue; } // 環境チェックの段階で使えないと分かった方式。理由は記録済み
                 if (!Options.Compile) { l.Requested = false; l.Status = "未実行"; l.StatusReason = "WAR を信頼する指定がないため、コンパイルしない"; continue; }
                 if (Cancelled) { l.Status = "中止"; l.StatusReason = "開始前に中止された"; continue; }
-                Progress.Begin("翻訳・コンパイル: " + l.Title);
-                try { new LaneRunner(this, l).Execute(); }
-                catch (Exception e)
-                {
-                    // 片方の方式が失敗しても、残りの方式は最後まで進める
-                    l.Status = "失敗";
-                    l.StatusReason = e.GetType().Name + ": " + e.Message;
-                    Progress.Log("[" + l.Title + "] 失敗: " + e);
-                }
-                Progress.Log("[" + l.Title + "] " + l.Status + (l.StatusReason == null ? "" : "（" + l.StatusReason + "）"));
+                CompileLane(l);
             }
             ReadExisting();
+            if (Options.SkipSettingComparison || pages == 0) { return; }
+            // 基準の両版と既存生成物を先に確保する。追加条件の失敗は基準の判定や終了コードに混ぜない。
+            foreach (Lane basis in compile)
+            {
+                foreach (JspVariant variant in JspVariant.All)
+                {
+                    Lane trial = variant.Mask == 0 ? basis : variant.CreateLane(basis);
+                    if (trial != basis)
+                    {
+                        if (Cancelled || basis.Engine == null)
+                        {
+                            trial.StatusReason = Cancelled ? "中止のため未測定" : "基準のエンジンを起動できないため未測定";
+                        }
+                        else { CompileLane(trial); }
+                    }
+                    basis.Trials.Add(new SettingTrial(variant, basis, trial));
+                    // 追加条件の class は集計後に再読しない。保持の指定がなければ次の条件の前に作業領域を戻す。
+                    if (trial.IsTrial && !Options.KeepWork && trial.ScratchDir != null) { CleanFolder(trial.ScratchDir); }
+                }
+            }
+        }
+
+        private void CompileLane(Lane l)
+        {
+            Progress.Begin("翻訳・コンパイル: " + l.Title);
+            try { new LaneRunner(this, l).Execute(); }
+            catch (Exception e)
+            {
+                // 片方の版や特定の設定が失敗しても、残りは最後まで進める
+                l.Status = "失敗";
+                l.StatusReason = e.GetType().Name + ": " + e.Message;
+                Progress.Log("[" + l.Title + "] 失敗: " + e);
+            }
+            Progress.Log("[" + l.Title + "] " + l.Status + (l.StatusReason == null ? "" : "（" + l.StatusReason + "）"));
         }
 
         private void ReadExisting()
@@ -6506,6 +6542,24 @@ namespace JspAudit
             if (War != null)
             {
                 new Comparer(this).Build();
+                foreach (Lane newer in Lanes)
+                {
+                    if (newer.Side != "new" || newer.Trials.Count == 0) { continue; }
+                    Lane older = newer.Kind == Lane.Estimate ? RefOldLane : OldLane;
+                    if (older == null || older.Trials.Count == 0) { continue; }
+                    foreach (SettingTrial t in newer.Trials)
+                    {
+                        SettingTrial peer = older.Trials.Find(delegate(SettingTrial x) { return x.Variant == t.Variant; });
+                        if (peer != null) { t.CompareVersion(peer); }
+                    }
+                }
+                foreach (Comparison c in Comparisons)
+                {
+                    UnitResult u = c.RefNew ?? c.New;
+                    if (u == null || (u.State != State.TooLong && u.State != State.Failed)) { continue; }
+                    Lane l = Lanes.Find(delegate(Lane x) { return x.Id == u.LaneId; });
+                    if (l != null) { Remedies.Add(new SettingRemedy(l, u)); }
+                }
                 NumberClasses();
             }
             try { WarUnchanged = War == null ? (bool?)null : Archive.FileSha256(Options.WarPath) == War.Sha256; }
@@ -6517,7 +6571,7 @@ namespace JspAudit
             string name = Path.GetFileName(OutputDir) + ".xlsx";
             ExcelPath = SaveExcel(Path.Combine(OutputDir, name));
             Progress.Log("Excel: " + ExcelPath);
-            if (!Options.KeepWork) { CleanWork(); }
+            if (!Options.KeepWork) { CleanFolder(WorkDir); }
             else { Progress.Log("作業データを残した: " + WorkDir); }
         }
 
@@ -6536,15 +6590,15 @@ namespace JspAudit
             return p;
         }
 
-        private void CleanWork()
+        private void CleanFolder(string folder)
         {
             for (int i = 0; i < 5; i++)
             {
-                try { if (Directory.Exists(WorkDir)) { Directory.Delete(WorkDir, true); } return; }
+                try { if (Directory.Exists(folder)) { Directory.Delete(folder, true); } return; }
                 catch (IOException) { Thread.Sleep(300); }
                 catch (UnauthorizedAccessException) { Thread.Sleep(300); }
             }
-            Progress.Log("作業データを消しきれなかった。手動で削除できる: " + WorkDir);
+            Progress.Log("作業データを消しきれなかった。手動で削除できる: " + folder);
         }
 
         private void NumberClasses()

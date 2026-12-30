@@ -81,7 +81,7 @@ function New-JspAuditRequest {
         OldClasses = ''; OldClassMap = ''; OldLog = ''; OldProvenance = ''
         NewClasses = ''; NewClassMap = ''; NewLog = ''; NewProvenance = ''
         AnyClasses = ''; AnyClassMap = ''; AnyLog = ''
-        AllowVersionMismatch = $false; TrustWar = $false
+        AllowVersionMismatch = $false; TrustWar = $false; SkipSettingComparison = $false
         Notice = [decimal]80; Warning = [decimal]90; Danger = [decimal]95
         Threads = 0; HeapMb = 1024; TimeoutSeconds = 300; KeepWork = $false; SaveJava = $false
     }
@@ -353,6 +353,8 @@ function New-JspAuditPlan {
         $compile = @($compile | Where-Object { $_.Status -ne '失敗' })
     }
     if ($compile.Count) {
+        $comparison = if ($Request.SkipSettingComparison) { '基準だけを測定します。' } else { '基準と 7 通りの設定で比較します。タグ検証クラスなどが版ごとに繰り返し実行されることがあります。' }
+        & $check 'JSP 設定比較' 'OK' $comparison ''
         if ($Request.TrustWar) { & $check 'WAR の信頼確認' 'OK' '利用者が信頼できる WAR と確認した' '' }
         else { & $check 'WAR の信頼確認' '注意' 'コンパイル中に WAR 内のタグ検証クラスなどが動き得る。信頼の確認がなければ、棚卸しと既存 class の読取りだけを行う' '信頼できる WAR なら、確認欄を選択する（CLI は -TrustWar）' }
     }
@@ -380,6 +382,7 @@ function New-JspAuditPlan {
         $values = $null; $origin = $null
         if ($defaults.ContainsKey($l.Id) -and $defaults[$l.Id].Defaults) { $values = $defaults[$l.Id].Defaults; $origin = "製品既定（$($l.Title) の JspDefinition から実際に読んだ値）" }
         $l.Settings.AddRange($settings[$l.Side].Effective($values, $origin))
+        if ($settings[$l.Side].Container) { $l.Container = $settings[$l.Side].Container }
         foreach ($n in $settings[$l.Side].Notes) { $l.Warnings.Add("設定ファイル: $n") }
     }
 
@@ -406,6 +409,7 @@ function New-JspAuditPlan {
     $o.UnitTimeoutSeconds = [Math]::Max(10, $Request.TimeoutSeconds)
     $o.KeepWork = $Request.KeepWork
     $o.SaveJava = $Request.SaveJava
+    $o.SkipSettingComparison = $Request.SkipSettingComparison
 
     # --- 表示名と未確認事項 ---
     $run = @($lanes | Where-Object { $_.Requested -and $_.Status -ne '失敗' })

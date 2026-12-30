@@ -1,6 +1,6 @@
 @echo off
 rem JSP 65,535 byte limit audit - launcher.
-rem This file is ASCII only. Japanese guidance is in docs\startup-*.txt (UTF-8).
+rem Keep this file ASCII. Read the Japanese messages from comments in JspAudit.ps1 as text.
 setlocal DisableDelayedExpansion
 set "JSPAUDIT_HOME=%~dp0"
 set "JSPAUDIT_ARGS="
@@ -14,11 +14,13 @@ if not exist "%~dp0JspAudit.ps1" goto :nofile
 
 rem Scripts are disabled by default on Windows clients. An inline -Command is not subject to that policy, so check first and explain.
 rem 10: disabled by the Windows default / 11: same, with arguments / 12: decided by the organization / 13: files are marked as downloaded
-"%PS_EXE%" -NoProfile -Command "$c = 0; $p = Get-ExecutionPolicy; $z = Get-Content -LiteralPath (Join-Path $env:JSPAUDIT_HOME 'JspAudit.ps1') -Stream Zone.Identifier -ErrorAction SilentlyContinue; $g = Get-ExecutionPolicy -List | Where-Object { $_.Scope -like '*Policy' -and $_.ExecutionPolicy -ne 'Undefined' }; if ($p -eq 'AllSigned' -or ($p -eq 'Restricted' -and $g)) { $c = 12 } elseif ($p -ne 'Bypass' -and $z -match 'ZoneId=[34]') { $c = 13 } elseif ($p -eq 'Restricted') { $c = 10; if ($env:JSPAUDIT_ARGS) { $c = 11 } }; if ($c) { Get-Content -LiteralPath (Join-Path $env:JSPAUDIT_HOME ('docs\startup-' + $c + '.txt')) -Encoding UTF8 | Write-Host }; exit $c"
-if "%ERRORLEVEL%"=="10" goto :ask
-if "%ERRORLEVEL%"=="11" goto :blocked
-if "%ERRORLEVEL%"=="12" goto :blocked
-if "%ERRORLEVEL%"=="13" goto :blocked
+"%PS_EXE%" -NoProfile -Command "$c = 0; $p = Get-ExecutionPolicy; $z = Get-Content -LiteralPath (Join-Path $env:JSPAUDIT_HOME 'JspAudit.ps1') -Stream Zone.Identifier -ErrorAction SilentlyContinue; $g = Get-ExecutionPolicy -List | Where-Object { $_.Scope -like '*Policy' -and $_.ExecutionPolicy -ne 'Undefined' }; if ($p -eq 'AllSigned' -or ($p -eq 'Restricted' -and $g)) { $c = 12 } elseif ($p -ne 'Bypass' -and $z -match 'ZoneId=[34]') { $c = 13 } elseif ($p -eq 'Restricted') { $c = 10; if ($env:JSPAUDIT_ARGS) { $c = 11 } }; exit $c"
+set "JSPAUDIT_MESSAGE=%ERRORLEVEL%"
+if not "%JSPAUDIT_MESSAGE%"=="0" (
+    call :message
+    if "%JSPAUDIT_MESSAGE%"=="10" goto :ask
+    goto :blocked
+)
 
 "%PS_EXE%" -NoProfile -STA -File "%~dp0JspAudit.ps1" %*
 set "RC=%ERRORLEVEL%"
@@ -35,7 +37,8 @@ set "RC=%ERRORLEVEL%"
 
 :check
 if "%RC%"=="0" goto :end
-"%PS_EXE%" -NoProfile -Command "Get-Content -LiteralPath (Join-Path $env:JSPAUDIT_HOME 'docs\startup-help.txt') -Encoding UTF8 | Write-Host; Write-Host ('exit code = %RC% / execution policy = ' + (Get-ExecutionPolicy))"
+set "JSPAUDIT_MESSAGE=help"
+call :message
 goto :wait
 
 :blocked
@@ -63,3 +66,8 @@ goto :wait
 
 :end
 exit /b %RC%
+
+:message
+rem The script itself may be blocked. Only print the selected comment, never evaluate its contents.
+"%PS_EXE%" -NoProfile -Command "$show = $false; Get-Content -LiteralPath (Join-Path $env:JSPAUDIT_HOME 'JspAudit.ps1') -Encoding UTF8 | ForEach-Object { if ($_ -match '^\[startup-(\w+)\]$') { $show = $Matches[1] -eq $env:JSPAUDIT_MESSAGE } elseif ($_ -eq '#>') { $show = $false } elseif ($show) { Write-Host $_ } }; if ($env:JSPAUDIT_MESSAGE -eq 'help') { Write-Host ('exit code = ' + $env:RC + ' / execution policy = ' + (Get-ExecutionPolicy)) }"
+exit /b

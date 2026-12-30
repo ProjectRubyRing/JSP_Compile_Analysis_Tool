@@ -53,7 +53,8 @@ $remaining = @(Get-Process -Name java -ErrorAction SilentlyContinue | Where-Obje
 Add-Case 'F-cancel-process' '中止すると、この実行で起動した JVM が終了する' '1/0' "$running/$remaining"
 Add-Case 'F-cancel-exit' '中止の終了コードは 3' 3 $run.ExitCode
 $q.Threads = 0
-$again = New-Object JspAudit.AuditRun((New-JspAuditPlan $q -SkipProbe).Options); $again.Start(); [void]$again.Wait(60000)
+# 版ごとに基準と 7 条件をコンパイルする。
+$again = New-Object JspAudit.AuditRun((New-JspAuditPlan $q -SkipProbe).Options); $again.Start(); [void]$again.Wait(240000)
 Add-Case 'F-restart' '中止後に同じ指定で再実行すると、最後まで完了する' '完了/完了' "$($again.OldLane.Status)/$($again.NewLane.Status)" $again.JsonPath
 }
 Complete-TestGroup

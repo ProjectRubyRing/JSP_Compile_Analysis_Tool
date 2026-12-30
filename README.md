@@ -5,6 +5,8 @@ WAR に含まれる JSP を調べ、各メソッドが JVM の上限（65,535 �
 - **zip モード**では、指定した EAP の ZIP 内のコンパイラで JSP をコンパイルし、生成した class からメソッド長（`code_length`）を実測します。サーバーをインストールしたり起動したりする必要はありません。
 - **憶測モード**では、JDK の `javac` を使って両版のメソッド長を推定します。EAP の ZIP が手元にないときに使えます。
 
+コンパイル時は、各版の基準設定と Undertow の JSP 設定 7 通りを自動で比較します。`10_設定別比較` で成功・失敗とバイト数の増減を、`11_新版の失敗対策` で 8.1.9 の失敗に対する候補を確認できます。サーバーへの接続や設定変更は行いません。
+
 JDK が見つからない場合や WAR を信頼する指定がない場合は、WAR 内のファイル一覧を作成し、既存の class やログを読み取ります。解析ツール自身はネットワークからファイルを取得しません。入力の WAR と ZIP は変更しません。
 
 ## 1. 必要なもの
@@ -136,6 +138,8 @@ WAR の `WEB-INF/classes` に事前コンパイル済みの JSP があれば自�
 | `07_取込関係` | include・タグの親子関係 |
 | `08_エラー・未測定` | 失敗の原文、分類、行番号、対処 |
 | `09_実行条件` | 使った JAR とハッシュ、JDK、JSP 設定、未確認事項。所要時間は解析開始から集計完了までで、JSON・Excel の出力時間を除きます |
+| `10_設定別比較` | JSP・参照タグごとに、基準と 7 通りの結果を両版で横に並べます。最大メソッド長、残り、基準との差、同じ条件での版間差、実効値、失敗理由を確認できます |
+| `11_新版の失敗対策` | 新版の基準で失敗した対象ごとに、成功した組合せ、第一候補の M と残り、jboss-cli コマンド例、候補がない場合の対処を示します |
 
 ### 主な列
 
@@ -192,11 +196,30 @@ WAR の `WEB-INF/classes` に事前コンパイル済みの JSP があれば自�
 
 `03_優先調査` の「主な取込元」と「次に確認する箇所」で、命令が多いファイルと行を特定します。JSP 側では、静的 include（`<%@ include %>`）を `<jsp:include>` に変える、繰り返しをタグファイルに移す、宣言部のメソッドを Java クラスに移す、などで 1 メソッドを短くできます。
 
-JSP 設定によっても生成コードの長さが変わります。例えば、HTML の出力が多いページでは `mapped-file`、カスタムタグが多いページでは `tag-pooling` の影響を確認できます。
+### Undertow の JSP 設定を比較する
 
-1. 実環境の設定ファイルをコピーし、変更前の状態で測定します。
-2. コピーの設定を 1 項目だけ変更し、同じ WAR、製品 ZIP、JDK でもう一度測定します。
-3. `09_実行条件` で反映された値を確かめ、`02_版間比較` で対象 JSP の最大メソッド長と残りバイト数を比較します。
+両版を実測する場合は、同じ WAR と両版の ZIP を指定し、信頼できる WAR でコンパイルを許可します。基準は各版の既定設定に「設定ファイル」の値を反映したものです。各条件では基準から出発し、選んだ項目だけを上書きします。基準にすでに同じ値があれば、複数の組合せで実効値が同じになります。
+
+| 記号 | 設定 | 確認する点 |
+|---|---|---|
+| ① | `mapped-file=false` | HTML などの複数行を出力する命令の変化 |
+| ② | `generate-strings-as-char-arrays=true` | 文字列を文字配列にしたときの本体と静的初期化メソッド `<clinit>` の長さ |
+| ③ | `tag-pooling=false` | カスタムタグの取得・解放に伴う命令の変化 |
+
+1. `10_設定別比較` で対象パスを絞ります。各版で **基準、①、②、③、①②、①③、②③、①②③** の順に結果を読めます。実効値は翻訳器が返した値を①／②／③の順に示します。`web.xml` の `jsp-file` 専用ページにはサーバーの JSP 設定は適用されません。
+2. 「差 M」は同じ版の **設定後の最大メソッド長 − 基準の最大メソッド長** です。負数は短縮、0 は変化なしです。`_jspService`、主 class、class 合計にも同じ向きの差があります。「新−旧 M」は同じ組合せでの **8.1.9 − 8.1.0** です。両方を完全測定できた場合だけ差を出します。基準でコンパイルに失敗しても、成功した条件の M と残りは確認できます。
+3. `11_新版の失敗対策` は、同じ対象で実効値が指定どおりに変わり、完全測定できた条件を候補にします。基準で成功した別の JSP が新たに失敗する件数、設定項目数、M が小さい順に第一候補を選びます。同順位は表の順です。憶測モードの候補は対象版の ZIP で実測してください。候補がない場合は、診断に応じた対処と `08_エラー・未測定` を確認します。
+4. 設定は servlet-container に対して適用されます。ページごとに候補が異なる場合は、`09_実行条件` の条件別の成功・失敗件数と、`10_設定別比較` のほかのページの結果も確認してください。コマンドは基準に追加する例です。別の組合せを試すときは、前の変更を残さず基準から始めます。
+
+既定の servlet-container に①②③をすべて追加する場合の例です。
+
+```
+/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute(name=mapped-file, value=false)
+/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute(name=generate-strings-as-char-arrays, value=true)
+/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute(name=tag-pooling, value=false)
+```
+
+版ごとに最大 8 回処理するため、所要時間と作業領域、タグ検証クラスの実行回数が増えます。「詳細設定」→「実行条件」→「基準だけを測定する」または `-SkipSettingComparison` で比較を省けます。既存の class やログだけから設定変更後の値を算出することはできません。進捗は延べ件数です。01～08 の集計・判定と CLI 終了コードは従来どおり基準の結果に基づきます。JSON の `settingTrials` と `newVersionRemedies` に比較結果と候補を保存します。
 
 設定の変更は他のアプリケーションや実行時の性能にも影響します。適用前に動作と性能を検証してください。
 
@@ -226,6 +249,7 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -Mode E
 | `-AllowVersionMismatch` | 検出した版が欄と違っても測る |
 | `-Threads` `-HeapMb` `-TimeoutSeconds` | 並列数、ヒープ上限、1 ページの制限時間 |
 | `-SaveJava` / `-KeepWork` | 生成 Java を残す／作業データをすべて残す |
+| `-SkipSettingComparison` | 基準だけを測定し、設定 7 通りの再コンパイルを省く |
 | `-CheckOnly` / `-PassThruJson` | 環境チェックだけ行う／結果の場所を JSON で出す |
 
 | 終了コード | 意味 |
@@ -282,6 +306,7 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -Mode E
 |---|---|
 | `Start-JspAudit.bat`、`JspAudit.ps1`、`modules` | 起動、画面と CLI、入力の確認、測定条件の組み立て、C# の読み込み |
 | `src\cs\JspAuditCore.cs` | WAR の調査、JVM の起動と監視、class と診断の読み取り、版間比較と優先順位の判定 |
+| `src\cs\JspSettingsComparison.cs` | JSP 設定の組合せ、設定別の測定値と差、新版で失敗した対象への対策 |
 | `src\cs\JspAuditReport.cs` | JSON データと Excel の各シートの作成、シート間のリンク、帳票の保存 |
 | `src\java\JspAuditHelper.java`、`engine\eap-implicit-modules.tsv` | zip モードで Jastow と ECJ を呼び出す処理とモジュールの一覧 |
 | `src\java\JspAuditEstimator.java`、`engine\estimate` | 憶測モードの翻訳・推定処理、API 宣言と JSTL タグ定義 |

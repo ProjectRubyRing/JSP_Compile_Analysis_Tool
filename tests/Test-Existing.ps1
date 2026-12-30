@@ -35,11 +35,11 @@ function New-Precompiled {
     return $pre
 }
 
-# 実際にコンパイルした class を「サーバーから回収した生成物」に見立てる
+# 回収を模すのは基準の class だけ。KeepWork で追加 7 条件の作業領域を保持する必要はない。
 $smapOff = Join-Path $WorkRoot 'smap-off.xml'
 [IO.File]::WriteAllText($smapOff, '<subsystem xmlns="urn:jboss:domain:undertow:14.0" default-servlet-container="default"><servlet-container name="default"><jsp-config smap="false"/></servlet-container></subsystem>')
-if ($Part -eq 'Mapping') { $noSmap = Begin @{ Java = $JdkHome; TrustWar = $true; KeepWork = $true; NewConfig = $smapOff; OldConfig = $smapOff } }
-$make = Wait-Audit (Begin @{ Java = $JdkHome; TrustWar = $true; KeepWork = $true })
+if ($Part -eq 'Mapping') { $noSmap = Begin @{ Java = $JdkHome; TrustWar = $true; KeepWork = $true; SkipSettingComparison = $true; NewConfig = $smapOff; OldConfig = $smapOff } }
+$make = Wait-Audit (Begin @{ Java = $JdkHome; TrustWar = $true; KeepWork = $true; SkipSettingComparison = $true })
 $old = Join-Path $WorkRoot 'classes-810'; $new = Join-Path $WorkRoot 'classes-819'
 Copy-Classes (Join-Path $make.Info.work 'lane_old\scratch') $old
 Copy-Classes (Join-Path $make.Info.work 'lane_new\scratch') $new

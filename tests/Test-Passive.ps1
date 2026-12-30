@@ -36,6 +36,7 @@ $zip.Dispose()
 Add-Case 'A-nojdk-bytes' '原本 bytes は ZipArchiveEntry.Length と全件一致' 0 $ng
 $r = Wait-Audit $untrusted
 Add-Case 'A-untrusted' '信頼の確認がなければ、JDK があってもコンパイルしない' '0/False' "$(@($r.Data.lanes | Where-Object { $null -ne $_.engine }).Count)/$($r.Data.compile)" $r.Info.json
+Add-Case 'A-no-trials' 'JDK なし・信頼確認なしでは設定比較も実行しない' '0/0' "$($d.settingTrials.Count)/$($r.Data.settingTrials.Count)"
 
 }
 if ($Part -eq 'Input') {
@@ -44,7 +45,7 @@ $broken = Begin @{ War = (Join-Path $wars 'broken.war') }
 $empty = Begin @{ War = (Join-Path $wars 'empty.war'); Java = $JdkHome; TrustWar = $true }
 $hostile = Begin @{ War = (Join-Path $wars 'hostile.war'); Java = $JdkHome; TrustWar = $true; KeepWork = $true }
 $two = Join-Path $WorkRoot 'two-containers.xml'
-[IO.File]::WriteAllText($two, '<server xmlns="urn:jboss:domain:20.0"><profile><subsystem xmlns="urn:jboss:domain:undertow:14.0" default-servlet-container="default"><servlet-container name="default"><jsp-config/></servlet-container><servlet-container name="special"><jsp-config x-powered-by="false"/></servlet-container></subsystem></profile></server>')
+[IO.File]::WriteAllText($two, '<server xmlns="urn:jboss:domain:20.0"><profile><subsystem xmlns="urn:jboss:domain:undertow:14.0" default-servlet-container="default"><servlet-container name="default"><jsp-config/></servlet-container><servlet-container name="special"><jsp-config x-powered-by="false" tag-pooling="false"/></servlet-container></subsystem></profile></server>')
 $c1 = Begin @{ War = (Join-Path $wars 'container.war'); Java = $JdkHome; TrustWar = $true; NewConfig = $two }
 $mappingWar = Join-Path $wars 'mappings.war'
 $mapped = Begin @{ War = $mappingWar; Java = $JdkHome; TrustWar = $true; Threads = 3 }
@@ -61,6 +62,9 @@ Add-Case 'F-empty' 'JSP がない WAR: その旨を示して正常に終える' 
 $summary = ((Read-Xlsx $r.Info.excel)['01_調査概要'].Values | ForEach-Object { $_[1] }) -join ' '
 Add-Case 'F-empty-summary' 'JSP がない場合に全件測定したかのような案内を出さない' 'True/False' "$($summary -like '*比較対象の JSP はありません*')/$($summary -like '*すべての対象を測定*')"
 $r = Wait-Audit $c1
+$trial = @($r.Data.settingTrials | Where-Object { $_.lane -eq 'estNew' -and $_.variant -eq '①' })[0]
+$flags = $trial.units[0].effective
+Add-Case 'C-trial-container' '① だけを書き込み、指定済みの③とコンテナー名を維持する' 'False/False/False/1/True' "$($flags['mapped-file'])/$($flags['generate-strings-as-char-arrays'])/$($flags['tag-pooling'])/$($trial.overrides.Count)/$($trial.commands -ceq '/subsystem=undertow/servlet-container=special/setting=jsp:write-attribute(name=mapped-file, value=false)')"
 $x = @((Get-Lane $r.Data 'estNew').settings | Where-Object { $_.name -eq 'x-powered-by' })[0]
 Add-Case 'C-container' 'jboss-web.xml が指定する servlet-container の JSP 設定を使う（既定のものを使わない）' 'false/True/10' "$($x.value)/$($x.origin -like '*servlet-container special*')/$((Get-Unit $r.Data 'estOld' '/a.jsp').max - (Get-Unit $r.Data 'estNew' '/a.jsp').max)" $x.origin
 Add-Case 'C-container-note' '設定ファイルがない側には、反映できていないことを警告する' $true (((Get-Lane $r.Data 'estOld').warnings -join ' ') -like '*servlet-container "special" を指定している*')

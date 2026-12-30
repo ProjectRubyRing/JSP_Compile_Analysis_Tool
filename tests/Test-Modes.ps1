@@ -45,15 +45,13 @@ function Compare-Lane($Left, [string]$LeftLane, $Right, [string]$RightLane) {
 if ($Part -eq 'Estimate') {
     # 作業フォルダーは既定では利用者名の下にある。日本語や記号を含む場所でも動くことを、ここで確かめる
     $work = Join-Path $WorkRoot '作業 (憶測&JDK;確認) 100%'
-    $jobs = @{}
-    foreach ($w in 'main', 'patterns', 'steps') {
-        $war = Join-Path $wars "$w.war"
-        $jobs["$w-est"] = Begin @{ War = $war; WorkDir = $work } $ToolRoot
-        $jobs["$w-ref"] = Begin @{ War = $war; Mode = 'Zip'; OldZip = $server; NewZip = $maven; WorkDir = (Join-Path $WorkRoot 'work-ref') } $ToolRoot
-    }
     $all = New-Object System.Collections.ArrayList; $same = 0; $n = 0
     foreach ($w in 'main', 'patterns', 'steps') {
-        $e = Wait-Audit $jobs["$w-est"]; $b = Wait-Audit $jobs["$w-ref"]
+        # 版ごとの誤差は基準で比較する。追加条件は main で検査し、同時に保持する JVM は 1 組に抑える。
+        $war = Join-Path $wars "$w.war"
+        $estimate = Begin @{ War = $war; WorkDir = $work; SkipSettingComparison = ($w -ne 'main') } $ToolRoot
+        $reference = Begin @{ War = $war; Mode = 'Zip'; OldZip = $server; NewZip = $maven; WorkDir = (Join-Path $WorkRoot 'work-ref'); SkipSettingComparison = $true } $ToolRoot
+        $e = Wait-Audit $estimate; $b = Wait-Audit $reference
         Add-Case "H-$w-run" "方式を省略すると憶測モードで完了する（$w.war）" "$($b.Exit)/完了,完了" "$($e.Exit)/$((Get-Lane $e.Data 'estOld').status),$((Get-Lane $e.Data 'estNew').status)" $(if ($e.Info) { $e.Info.json } else { $e.Text })
         Add-Case "H-$w-zip" "比較元の ZIP でも両版の測定が完了する（$w.war）" '完了,完了' "$((Get-Lane $b.Data 'old').status),$((Get-Lane $b.Data 'new').status)" $b.Info.json
         foreach ($s in 'Old', 'New') {
@@ -74,6 +72,8 @@ if ($Part -eq 'Estimate') {
     Add-Case 'H-over' '上限を超えた JSP には、推定の大きさを示す' $true ("$($over.detail)" -match '推定 6\d,\d{3} バイト') "$($over.detail)"
     Add-Case 'H-console' '画面の出力で、推定値であることを示す' $true ($main.Text -like '*憶測モードのメソッド長は推定値*') (($main.Text -split "\r?\n" | Where-Object { $_ -like "*憶測モードのメソッド長は推定値*" }) -join " ")
     $book = Read-Xlsx $main.Info.excel
+    $advice = @($d.newVersionRemedies | Where-Object { $_.key -eq '/limit/over.jsp' })[0]
+    Add-Case 'H-variants' '憶測モードでは全 16 条件を推定として記録し、成功した候補も実測を促す' '16/0/True' "$($d.settingTrials.Count)/$(@($d.settingTrials | Where-Object { $_.kind -ne '推定' }).Count)/$($advice.advice -like '*推定上の候補*実測*')" $advice.advice
     $bad = @(foreach ($s in $book.Keys) { if (-not @($book[$s].Values | Where-Object { $_[0] -eq 's' -and $_[1] -like '*推定値*' }).Count) { $s } })
     Add-Case 'H-report' '全シートに推定値と明記する' '' ($bad -join ',') $main.Info.excel
     $table = Get-Table $book['02_版間比較'] 4
@@ -136,6 +136,7 @@ if ($Part -eq 'Zip') {
     $one = $single.Data
     Add-Case 'I-single' '旧版だけの場合は新版の値と版間差を空欄にする' '完了/製品未指定/0' "$((Get-Lane $one 'old').status)/$((Get-Lane $one 'new').status)/$(@($one.comparisons | Where-Object { $null -ne $_.diffMax }).Count)" $single.Info.json
     Add-Case 'I-single-rank' '旧版だけでも超過・上限付近のページに順位を付ける' $true (@($one.comparisons | Where-Object { $_.priority -eq 2 -or $_.priority -eq 4 }).Count -gt 5)
+    Add-Case 'I-single-settings' '旧版だけなら設定比較は旧版の 8 条件だけで、新版の候補と版間差を出さない' '8/0/0' "$($one.settingTrials.Count)/$($one.newVersionRemedies.Count)/$(@($one.settingTrials.units | Where-Object { $null -ne $_.newMinusOldMax }).Count)"
     $singleNew = Wait-Audit (Begin @{ War = (Join-Path $wars 'patterns.war'); NewZip = $maven; WorkDir = $work } $ToolRoot)
     Add-Case 'I-new-only' '新版だけで測定でき、旧版の値と版間差は空欄になる' '製品未指定/完了/0/0' "$((Get-Lane $singleNew.Data 'old').status)/$((Get-Lane $singleNew.Data 'new').status)/$(@((Get-Lane $singleNew.Data 'old').units | Where-Object { $null -ne $_.max }).Count)/$(@($singleNew.Data.comparisons | Where-Object { $null -ne $_.diffMax }).Count)" $singleNew.Info.json
 

@@ -193,6 +193,7 @@ function Show-JspAuditWindow {
     $p = & $newGroup $ui.DetailPanel '実行条件' $false ''
     & $newRow $p 'ヒープ上限（MB）' 'HeapMb'; & $newRow $p '並列数（0 は自動）' 'Threads'; & $newRow $p '1 ページの制限時間（秒）' 'TimeoutSeconds'
     & $newRow $p '作業フォルダー' 'WorkDir' 'folder'
+    & $newCheck $p '基準だけを測定する（Undertow の JSP 設定 7 通りの比較を省く）' 'SkipSettingComparison'
     & $newCheck $p '失敗・注意以上の JSP の生成 Java を結果フォルダーに残す' 'SaveJava'
     & $newCheck $p '作業データ（展開した WAR、生成 Java、class）を消さずに残す' 'KeepWork'
     & $newCheck $p '検出した版が欄と違っても、その欄の製品として測定する（版の不一致を許可）' 'AllowVersionMismatch'
@@ -298,7 +299,7 @@ function Show-JspAuditWindow {
         $ui.PhaseText.Text = if ($g.Unit) { "$($g.Phase)　$($g.Unit)" } else { $g.Phase }
         $ui.Bar.Maximum = [Math]::Max(1, $g.Total)
         $ui.Bar.Value = $g.Done
-        $ui.CountText.Text = "処理 $($g.Done) / $($g.Total)　完全測定 $($g.Succeeded)　上限超過 $($g.TooLong)　その他の失敗 $($g.Failed)　部分測定 $($g.Partial)"
+        $ui.CountText.Text = "延べ処理 $($g.Done) / $($g.Total)　完全測定 $($g.Succeeded)　上限超過 $($g.TooLong)　その他の失敗 $($g.Failed)　部分測定 $($g.Partial)"
         if (-not $r.IsFinished) { return }
         $timer.Stop()
         foreach ($l in $g.TakeLog()) { $ui.Log.AppendText("$l`r`n") }

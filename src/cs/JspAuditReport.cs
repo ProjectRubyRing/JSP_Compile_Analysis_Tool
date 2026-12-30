@@ -1,7 +1,7 @@
 // 結果の出力: 元データと Excel の報告書
 // このファイルの中の並び（検索すると、その区画の見出しに移れる）
 //   RawData:      元データ（result.json）の出力
-//   Report:       報告書の 9 シートの組立て
+//   Report:       報告書の各シートの組立て
 //   Xlsx:         Excel ファイル（xlsx）の書出し
 
 using System;
@@ -51,7 +51,46 @@ namespace JspAudit
                     "noticeBytes", Thresholds.MinBytes(t.Notice), "warningBytes", Thresholds.MinBytes(t.Warning), "dangerBytes", Thresholds.MinBytes(t.Danger)),
                 "environment", env, "war", War(), "warError", run.WarError, "cancelled", run.Cancelled, "notices", run.Notices,
                 "conditions", run.Conditions, "refConditions", run.RefConditions,
-                "lanes", Lanes(), "comparisons", Comparisons(), "problems", Diagnostics(run.Problems));
+                "lanes", Lanes(), "comparisons", Comparisons(), "problems", Diagnostics(run.Problems),
+                "skipSettingComparison", run.Options.SkipSettingComparison, "settingTrials", SettingTrials(), "newVersionRemedies", Remedies());
+        }
+
+        private IEnumerable<object> SettingTrials()
+        {
+            foreach (Lane l in run.Lanes)
+            {
+                foreach (SettingTrial t in l.Trials)
+                {
+                    yield return Map("id", t.Id, "lane", l.Id, "kind", l.Kind, "variant", t.Variant.Label, "overrides", t.Variant.Overrides,
+                        "container", l.Container, "commands", t.Commands, "status", t.Status, "reason", t.Reason, "log", t.LogPath, "warnings", t.Warnings,
+                        "pages", t.Pages, "succeeded", t.Succeeded, "failed", t.Failed, "regressions", t.Regressions, "units", TrialUnits(t));
+                }
+            }
+        }
+
+        private static IEnumerable<object> TrialUnits(SettingTrial trial)
+        {
+            List<string> keys = new List<string>(trial.Units.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            foreach (string key in keys)
+            {
+                SettingResult r = trial.Units[key];
+                yield return Map("key", key, "state", r.State, "compiled", r.Compiled, "detail", r.Detail, "effective", JspVariant.EffectiveValues(r.Effective),
+                    "max", r.Max, "maxMethod", r.MaxName, "remaining", r.Remaining, "jspService", r.Service, "mainBytes", r.Main, "totalBytes", r.Total,
+                    "diffMax", r.DiffMax, "diffJspService", r.DiffService, "diffMainBytes", r.DiffMain, "diffTotalBytes", r.DiffTotal, "newMinusOldMax", r.DiffVersions);
+            }
+        }
+
+        private IEnumerable<object> Remedies()
+        {
+            foreach (SettingRemedy r in run.Remedies)
+            {
+                SettingTrial best = r.Best;
+                SettingResult result = best == null ? null : best.Find(r.Failure.Key);
+                yield return Map("key", r.Failure.Key, "lane", r.Lane.Id, "kind", r.Lane.Kind, "state", r.Failure.State,
+                    "candidates", r.Candidates, "recommended", best == null ? null : best.Variant.Label, "commands", best == null ? null : best.Commands,
+                    "max", result == null ? null : result.Max, "remaining", result == null ? null : result.Remaining, "advice", r.Advice);
+            }
         }
 
         private object War()
@@ -147,10 +186,10 @@ namespace JspAudit
     }
 
     // ============================================================================================
-    // Report: 報告書の 9 シートの組立て
+    // Report: 報告書の各シートの組立て
     // ============================================================================================
 
-    /// <summary>計測結果を 9 シートの帳票にする。データ部でも概要でもセル結合は使わない。</summary>
+    /// <summary>計測結果を帳票にする。データ部でも概要でもセル結合は使わない。</summary>
     public sealed class Report
     {
         public const string S1 = "01_調査概要";
@@ -162,6 +201,8 @@ namespace JspAudit
         public const string S7 = "07_取込関係";
         public const string S8 = "08_エラー・未測定";
         public const string S9 = "09_実行条件";
+        public const string S10 = "10_設定別比較";
+        public const string S11 = "11_新版の失敗対策";
 
         private const string Ink = "000000";
         private const string Dark = "262626";
@@ -216,6 +257,8 @@ namespace JspAudit
             IncludeSheet();
             ErrorSheet();
             ConditionSheet();
+            SettingSheet();
+            RemedySheet();
         }
 
         private static bool Ran(Lane l) { return l != null && l.Engine != null; }
@@ -443,6 +486,12 @@ namespace JspAudit
                     FirstLook(s, p, b);
                     Section(s, "調査結果と次の確認事項");
                     Answers(s, p, b);
+                    if (run.Lanes.Exists(delegate(Lane l) { return l.Side == "new" && l.Trials.Count > 0; }))
+                    {
+                        int count = run.Remedies.FindAll(delegate(SettingRemedy r) { return r.Best != null; }).Count;
+                        Lines(s, "JSP 設定の比較は「" + S10 + "」。" + nv + " の基準で失敗した JSP・タグ " + run.Remedies.Count +
+                            " 件、" + (reference ? "推定上の" : "") + "候補あり " + count + " 件（「" + S11 + "」）。", b, 0);
+                    }
                 }
                 else
                 {
@@ -462,7 +511,7 @@ namespace JspAudit
                 Lines(s, "WAR のサイズ　" + N(run.War.Size) + " バイト　SHA-256 " + run.War.Sha256 + (run.WarUnchanged == true ? "　（調査後も変更なし）" : ""), p, 0);
             }
             Lines(s, "1 メソッドの上限は 65,535 バイトです（code_length、JVMS §4.7.3）。65,535 バイトちょうどなら上限内です。" + run.Options.Thresholds.Describe(), p, 0);
-            s.FooterNote = "詳細は 02～09 の各シート。元データは data\\result.json";
+            s.FooterNote = "詳細は 02～11 の各シート。元データは data\\result.json";
         }
 
         private string Comparability()
@@ -1473,7 +1522,142 @@ namespace JspAudit
             if (product) { row("版間の条件差", "実測 " + ov + " → " + nv, run.Conditions, "条件が複数異なる場合、増減の原因は特定できません。"); }
             if (reference) { row("版間の条件差", "推定 " + ov + " → " + nv, run.RefConditions, "推定に使った設定の違い"); }
             foreach (Lane l in run.Lanes) { LaneRows(l, row); }
+            foreach (Lane l in run.Lanes)
+            {
+                foreach (SettingTrial t in l.Trials)
+                {
+                    string counts = "JSP " + t.Pages + " 件中、完全測定 " + t.Succeeded + "、失敗 " + t.Failed +
+                        "（うち基準から新たに失敗 " + t.Regressions + "）、その他 " + (t.Pages - t.Succeeded - t.Failed);
+                    row(l.Title, "設定比較 " + t.Variant.Label + "　" + t.Status, counts + (t.Reason == null ? "" : "\n" + t.Reason),
+                        (t.Variant.Mask == 0 ? "上記の JSP 設定を基準に使用" : t.Commands) + (t.LogPath == null ? "" : "\nログ　" + Path.GetFileName(t.LogPath)));
+                    if (t.Variant.Mask != 0) { foreach (string warning in t.Warnings) { row(l.Title, "設定比較 " + t.Variant.Label + "　警告", warning, null); } }
+                }
+            }
             foreach (string u in run.Options.Unconfirmed) { row("未確認事項", "—", u, null); }
+        }
+
+        private Sheet NewSettingSheet(int part)
+        {
+            Sheet s = book.Add(part == 1 ? S10 : S10 + "(" + part + ")");
+            s.Col("対象パス", 34).Col("組合せ", 10);
+            foreach (string version in new string[] { ov, nv })
+            {
+                s.Col(version + " コンパイル", 15).Col(version + " 最大 M", 11).Col(version + " 差 M", 11).Col(version + " 残り", 11);
+            }
+            s.Col("新−旧 M", 11);
+            foreach (string version in new string[] { ov, nv })
+            {
+                s.Col(version + " 最大メソッド", 32).Col(version + " _jspService", 13).Col(version + " 差 _jspService", 13)
+                    .Col(version + " 主 class bytes", 13).Col(version + " 差 主 class", 13)
+                    .Col(version + " class 合計 bytes", 13).Col(version + " 差 class 合計", 13)
+                    .Col(version + " 実効値 ① / ② / ③", 23).Col(version + " 診断・補足", 44);
+            }
+            Header(s, "① mapped-file=false　② generate-strings-as-char-arrays=true　③ tag-pooling=false　差は同じ版の設定後 − 基準（バイト）。新−旧は同じ組合せで比較。", null, 2);
+            return s;
+        }
+
+        private static string CompileLabel(SettingResult r)
+        {
+            if (r == null || !r.Compiled.HasValue) { return State.NotMeasured; }
+            if (r.Compiled.Value) { return r.Complete ? "成功" : "成功（部分測定）"; }
+            return r.State == State.TooLong ? "失敗（上限超過）" : "失敗";
+        }
+
+        private void SettingSheet()
+        {
+            int part = 1, count = 0;
+            Sheet s = NewSettingSheet(part);
+            Lane old = reference ? run.RefOldLane : run.OldLane;
+            Lane newer = reference ? run.RefNewLane : run.NewLane;
+            bool hasOld = old != null && old.Trials.Count > 0;
+            bool hasNew = newer != null && newer.Trials.Count > 0;
+            if (!hasOld && !hasNew)
+            {
+                Empty(s, run.Options.SkipSettingComparison ? "基準だけを測定する指定のため、設定比較を省略しました。"
+                    : "設定比較は未実施です。JDK と信頼できる WAR が必要です。実測には対象版の ZIP も指定してください。");
+                return;
+            }
+            foreach (Comparison c in reference ? refRanked : ranked)
+            {
+                if (s.RowCount + JspVariant.All.Length > Sheet.MaxRows) { s = NewSettingSheet(++part); }
+                foreach (JspVariant v in JspVariant.All)
+                {
+                    SettingTrial a = hasOld ? old.Trials.Find(delegate(SettingTrial t) { return t.Variant == v; }) : null;
+                    SettingTrial b = hasNew ? newer.Trials.Find(delegate(SettingTrial t) { return t.Variant == v; }) : null;
+                    SettingResult[] pair = { a == null ? null : a.Find(c.Key), b == null ? null : b.Find(c.Key) };
+                    CellStyle st = Cell(count++ % 2 == 1);
+                    if (v.Mask == 0) { st = st.With(Soft).AsBold(); }
+                    CellStyle num = st.As(Count, 'r'), diff = st.As(Signed, 'r');
+                    List<string> h = new List<string> { c.Key, v.Label };
+                    s.Begin();
+                    s.Text(c.Key, st.Link());
+                    LinkTo04(s, hasNew ? newer.Id : old.Id, c.Key);
+                    s.Text(v.Label, st.AsBold());
+                    foreach (SettingResult r in pair)
+                    {
+                        string label = (reference && r != null && r.Compiled.HasValue ? "推定" : "") + CompileLabel(r);
+                        s.Text(label, Verdict(st, r == null ? "" : r.State));
+                        s.Number(r == null ? null : r.Max, num);
+                        s.Number(r == null ? null : r.DiffMax, diff.AsBold());
+                        s.Number(r == null ? null : r.Remaining, num);
+                        h.AddRange(new string[] { label, null, null, null });
+                    }
+                    s.Number(pair[1] == null ? null : pair[1].DiffVersions, diff);
+                    h.Add(null);
+                    foreach (SettingResult r in pair)
+                    {
+                        string flags = r == null ? null : JspVariant.Flags(r.Effective);
+                        string note = r == null ? "未測定。09 の実行条件を確認してください。" : r.Detail;
+                        string method = r == null ? null : r.MaxName;
+                        s.Text(method, st);
+                        s.Number(r == null ? null : r.Service, num);
+                        s.Number(r == null ? null : r.DiffService, diff);
+                        s.Number(r == null ? null : r.Main, num);
+                        s.Number(r == null ? null : r.DiffMain, diff);
+                        s.Number(r == null ? null : r.Total, num);
+                        s.Number(r == null ? null : r.DiffTotal, diff);
+                        s.Text(flags, st);
+                        s.Text(note, st);
+                        h.AddRange(new string[] { method, null, null, null, null, null, null, flags, note });
+                    }
+                    s.End(Height(s, h.ToArray(), 9));
+                }
+            }
+            if (count == 0) { Empty(s, "設定比較の対象はありません。"); }
+        }
+
+        private void RemedySheet()
+        {
+            Sheet s = book.Add(S11);
+            s.Col("対象パス", 32).Col("測定方式", 19).Col("基準の失敗", 28).Col("成功した組合せ", 23)
+                .Col("第一候補", 10).Col("候補の最大 M", 11).Col("残り", 10).Col("対策・注意点", 46)
+                .Col("第一候補の jboss-cli コマンド（基準に追加）", 96);
+            Header(s, nv + " の基準で失敗した JSP・タグが対象です。新たに失敗する JSP が少なく、指定数が少なく、M が小さい順に選択。全条件は 10 を参照してください。", null, 1);
+            int i = 0;
+            foreach (SettingRemedy remedy in run.Remedies)
+            {
+                UnitResult u = remedy.Failure;
+                SettingTrial best = remedy.Best;
+                SettingResult result = best == null ? null : best.Find(u.Key);
+                string success = string.Join("、", remedy.Candidates.ToArray());
+                string choice = best == null ? "なし" : best.Variant.Label;
+                string commands = best == null ? null : best.Commands;
+                string why = (u.State == State.TooLong ? "上限超過" : u.Diagnostics.Count == 0 ? u.State : u.Diagnostics[0].Category)
+                    + (u.FailedTag == null ? "" : "\n" + u.FailedTag);
+                CellStyle st = Cell(i++ % 2 == 1);
+                s.Begin();
+                s.Text(u.Key, st.Link()); LinkTo04(s, u.LaneId, u.Key);
+                s.Text(remedy.Lane.Title, st);
+                s.Text(why, Verdict(st, u.State));
+                s.Text(success, st);
+                s.Text(choice, st.AsBold());
+                s.Number(result == null ? null : result.Max, st.As(Count, 'r'));
+                s.Number(result == null ? null : result.Remaining, st.As(Count, 'r'));
+                s.Text(remedy.Advice, st);
+                s.Text(commands, st);
+                s.End(Height(s, new string[] { u.Key, remedy.Lane.Title, why, success, choice, null, null, remedy.Advice, commands }, 9));
+            }
+            if (i == 0) { Empty(s, Ran(run.NewLane) || Ran(run.RefNewLane) ? "新版の基準で記録されたコンパイル失敗はありません。" : "新版のコンパイル結果がありません。"); }
         }
 
         private void LaneRows(Lane l, Action<string, string, string, string> row)
