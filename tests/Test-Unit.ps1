@@ -296,8 +296,21 @@ try {
     $run.Lanes.Add($existing)
     $sheets = Read-TestReport $run 'mixed'
     $review = @(Get-Table $sheets['03_優先調査'] 3)[0]
-    Add-Case 'U-report-review' '新版の失敗について旧版の成功値を載せず、新版の診断位置と対処を示す' '推定 estNew/False/True' "$($review['測定方式'])/$($review.ContainsKey('最大 M'))/$($review['次に確認する箇所'] -like '*42 行目*構文を確認*')"
-    $diffs = @(Get-Table $sheets['04_JSP一覧'] 3 | Where-Object { $_.ContainsKey('既存 class との差 M') })
+    $run.Options.WarPath = Join-Path $tmp ((('長い名前&' * 40).Substring(0, 180)) + '.war')
+    $long = Join-Path $tmp 'header'
+    $book = [JspAudit.Workbook]::new($long)
+    try { [JspAudit.Report]::new($run, $book).Build(); $book.Save("$long.xlsx") } finally { $book.Dispose() }
+    $file = [IO.Compression.ZipFile]::OpenRead("$long.xlsx")
+    try {
+        $header = foreach ($entry in $file.Entries) {
+            if ($entry.FullName -notlike 'xl/worksheets/sheet*.xml') { continue }
+            $reader = New-Object IO.StreamReader($entry.Open()); try { ([xml]$reader.ReadToEnd()).worksheet.headerFooter.oddHeader.Length } finally { $reader.Dispose() }
+        }
+    } finally { $file.Dispose() }
+    $run.Options.WarPath = $war
+    Add-Case 'U-report-header' '長い WAR 名でも、ページのヘッダーを Excel の上限（255 文字）に収める' $true (($header | Measure-Object -Maximum).Maximum -le 255) "最長 $(($header | Measure-Object -Maximum).Maximum) 文字"
+    Add-Case 'U-report-review' '新版の失敗について旧版の成功値を載せず、新版の診断位置と対処を示す' '推定 estNew/False/True' "$($review['測定方式'])/$($review.ContainsKey('最大メソッド長'))/$($review['次に確認する箇所'] -like '*42 行目*構文を確認*')"
+    $diffs = @(Get-Table $sheets['04_JSP一覧'] 3 | Where-Object { $_.ContainsKey('既存 class との差') })
     Add-Case 'U-report-estimate-diff' '推定値から WAR 内の実測値を引いた差を表示しない' 0 $diffs.Count
 
     $zip = Join-Path $tmp 'duplicate.zip'
@@ -322,6 +335,49 @@ try {
 
 $paths = @(Split-JspAuditList ' "lib one.jar" ; ;sub\two.jar ')
 Add-Case 'U-extra-paths' '追加依存の相対パスは起動時の場所を基準にする' "$((Join-Path $PWD 'lib one.jar'))|$((Join-Path $PWD 'sub\two.jar'))" ($paths -join '|')
+
+# --- どの設定で成功するかの判定 ---
+# 変更なし,①,②,③,①②,①③,②③,①②③ の順に、長さ（数値）、「超」（上限超過）、「誤」（構文エラー）、「―」（結果なし）を並べる
+function New-Summary([hashtable]$Pages, [string[]]$JspFile = @(), [int]$Preset = 0) {
+    $create = { param($Type, $Arguments) [Activator]::CreateInstance($Type, [Reflection.BindingFlags]'Instance,Public,NonPublic', $null, [object[]]@($Arguments | ForEach-Object { if ($_ -is [psobject]) { $_.PSObject.BaseObject } else { $_ } }), $null) }
+    $lanes = foreach ($v in [JspAudit.JspVariant]::All) {
+        $mask = $v.Mask -bor $Preset
+        $lane = New-Object JspAudit.Lane
+        $lane.Id = "new-$($v.Mask)"; $lane.Title = '製品 8.1.9'; $lane.Side = 'new'; $lane.Kind = [JspAudit.Lane]::Product; $lane.Status = '完了'
+        $lane.Options = [JspAudit.Json]::Parse(('{{"mapped-file":{0},"generate-strings-as-char-arrays":{1},"tag-pooling":{2}}}' -f (($mask -band 1) -eq 0), (($mask -band 2) -ne 0), (($mask -band 4) -eq 0)).ToLowerInvariant())
+        $i = [Array]::IndexOf([JspAudit.JspVariant]::All, $v)
+        foreach ($key in $Pages.Keys) {
+            $x = $Pages[$key][$i]
+            $unit = if ($x -is [int]) { New-Unit 'new' $ok $x } elseif ($x -eq '超') { New-Unit 'new' $over $null } elseif ($x -eq '誤') { New-Unit 'new' $ng $null } else { New-Unit 'new' ([JspAudit.State]::NotMeasured) $null }
+            $unit.Key = $key; $unit.Source = New-Object JspAudit.SourceItem
+            if ($key -in $JspFile) { $unit.Source.JspFileServlet = 's' }
+            if ($x -eq '超' -or $x -eq '誤') { $g = New-Object JspAudit.Diagnostic; $g.Category = $(if ($x -eq '超') { 'メソッド長超過' } else { '構文エラー' }); $unit.Diagnostics.Add($g) }
+            $lane.Units[$key] = $unit
+        }
+        $lane
+    }
+    if ($JspFile) { foreach ($lane in $lanes) { $lane.JspFileOptions['s'] = $lanes[0].Options } }
+    foreach ($lane in $lanes) { $lanes[0].Trials.Add((& $create ([JspAudit.SettingTrial]) @([JspAudit.JspVariant]::All[[Array]::IndexOf($lanes, $lane)], $lanes[0], $lane))) }
+    $m = [JspAudit.SettingSummary]::new($lanes[0])
+    $names = { param($l) (@($l | ForEach-Object { $_.Key }) | Sort-Object) -join '+' }
+    "$($m.Verdict)/$(if ($m.Best) { $m.Best.Trial.Variant.Label } else { 'なし' })/$(($m.Minimal | ForEach-Object { $_.Trial.Variant.Label }) -join '+')/$(& $names $m.Never)/$(& $names $m.Others)/$(& $names $m.Outside)/$($m.Undecided.Count)"
+}
+$fine = 100, 100, 100, 100, 100, 100, 100, 100
+foreach ($c in @(
+    @('all', '1 つの設定で全件成功するなら、その設定を最少の組み合わせとして挙げる', '全件成功/①/①////0', @{ '/a' = '超', 900, '超', '超', 900, 900, '超', 900; '/b' = $fine }),
+    @('all-pair', '別々の設定で直る 2 件は、両方を設定したときだけ全件成功とする', '全件成功/①③/①③////0', @{ '/a' = '超', 900, '超', '超', 900, 900, '超', 900; '/b' = '超', '超', '超', 900, '超', 900, 900, 900 }),
+    @('all-choice', '最少の組み合わせが複数あるときは全部を挙げ、残りが多いほうを勧める', '全件成功/②/①+②////0', @{ '/a' = '超', 900, 300, '超', 300, 900, 300, 300 }),
+    @('some', '一部だけ成功するなら、成功しない対象を分けて示す', '一部成功/①//b///0', @{ 'a' = '超', 900, '超', '超', 900, 900, '超', 900; 'b' = @('超') * 8 }),
+    @('none', 'どの設定でも上限を超えるなら、勧める設定を出さない', '成功なし/なし//a///0', @{ 'a' = @('超') * 8; 'b' = $fine }),
+    @('ok', '失敗がなければ「失敗なし」とし、設定を勧めない', '失敗なし/なし/////0', @{ 'a' = $fine }),
+    @('other', '構文エラーだけなら、設定とは別の原因とする', '設定とは別の原因だけ/なし///a//0', @{ 'a' = @('誤') * 8; 'b' = $fine }),
+    @('broken', '成功していた対象が失敗に変わる設定は、全件成功としない', '全件成功/①/①////0', @{ '/a' = '超', 900, 300, '超', 300, 900, 300, 300; '/b' = 100, 100, '超', 100, '超', 100, '超', '超' }),
+    @('worse', '直る件数と新しく失敗する件数が同じなら、設定を勧めない', '一部成功/なし/////0', @{ '/a' = '超', 900, '超', '超', 900, 900, '超', 900; '/b' = 100, '超', 100, 100, '超', '超', 100, '超' }),
+    @('unknown', '結果を得られない対象が残る設定は、全件成功としない', '一部成功/①/////0', @{ '/a' = '超', 900, '超', '超', 900, 900, '超', 900; '/b' = '超', '―', '超', '超', 900, '―', '超', '―'; '/c' = '超', 900, '超', '超', '―', 900, '超', '―' }),
+    @('undecided', '測れなかった設定があるときは、「どの設定でも成功しない」と断定しない', '成功なし/なし/////1', @{ '/a' = '超', '―', '超', '超', '超', '超', '超', '超' })
+)) { Add-Case "U-summary-$($c[0])" $c[1] $c[2] (New-Summary $c[3]) }
+Add-Case 'U-summary-jspfile' 'jsp-file 専用で失敗したページは、設定が効かない対象として分ける' '設定とは別の原因だけ/なし////a/0' (New-Summary @{ 'a' = @('超') * 8 } @('a'))
+Add-Case 'U-summary-preset' '基準ですでに①が有効なら、①だけの変更を成功の理由にしない' '全件成功/③/③////0' (New-Summary @{ '/a' = '超', '超', '超', 900, '超', 900, 900, 900 } @() 1)
 
 # 測定方式の既定値と、外部に公開する選択肢
 Add-Case 'U-mode-default' 'ZIP がない場合は推定する' 'Estimate' (New-JspAuditRequest).Mode

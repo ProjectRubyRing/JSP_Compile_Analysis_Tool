@@ -41,8 +41,10 @@ try {
         if ($merged -isnot [bool] -or $merged) { [void]$ng.Add("$($ws.Name): 結合セルがある") }
         if ($formula -isnot [bool] -or $formula) { [void]$ng.Add("$($ws.Name): 数式として解釈されたセルがある") }
         if ($ps.PaperSize -ne 9) { [void]$ng.Add("$($ws.Name): 用紙が A4 ではない") }
-        if ($ws.Index -gt 1 -and ($w.SplitRow -lt 1 -or -not $ws.AutoFilterMode -or -not $ps.PrintTitleRows)) { [void]$ng.Add("$($ws.Name): 固定・フィルター・印刷見出しのいずれかがない") }
-        if ($ws.Index -eq 1 -and $ps.Pages.Count -ne 1) { [void]$ng.Add("$($ws.Name): 概要が A4 1 枚に収まらない（$($ps.Pages.Count) ページ）") }
+        # 11 は表が途中から始まるため、行は固定せず、対象の JSP の列だけを固定する
+        $fixed = if ($ws.Name -like '11_*') { $w.SplitColumn } else { $w.SplitRow }
+        if ($ws.Index -gt 1 -and ($fixed -lt 1 -or -not $ws.AutoFilterMode -or -not $ps.PrintTitleRows)) { [void]$ng.Add("$($ws.Name): 固定・フィルター・印刷見出しのいずれかがない") }
+        if ($ws.Index -eq 1 -and $ps.Pages.Count -gt 2) { [void]$ng.Add("$($ws.Name): 概要が A4 2 枚に収まらない（$($ps.Pages.Count) ページ）") }
         # 列幅が足りず ##### になる数値がないか、先頭 200 行を調べる
         $rows = [Math]::Min(200, $u.Rows.Count)
         $values = $ws.Range($ws.Cells.Item(1, 1), $ws.Cells.Item($rows, $u.Columns.Count)).Value2

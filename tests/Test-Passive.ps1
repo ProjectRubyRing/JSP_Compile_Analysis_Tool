@@ -23,7 +23,7 @@ Add-Case 'A-nojdk' 'JDK がなくても終了せず、棚卸しと Excel 出力�
 $book = Read-Xlsx $r.Info.excel
 $t4 = Get-Table $book['04_JSP一覧'] 3
 $row = @($t4 | Where-Object { $_['完全パス（大小文字は WAR のとおり）'] -ceq '/index.jsp' })[0]
-Add-Case 'A-nojdk-row' '原本 bytes を出し、メソッド長は未測定、必要条件を示す' '未測定/True/True' "$($row['計測状態'])/$($row['原本 bytes'] -gt 0)/$($row['状態の詳細'] -like '*JDK 17 以上（推奨 21）*既存の class を取り込んでください*')" $row['状態の詳細']
+Add-Case 'A-nojdk-row' '原本 bytes を出し、メソッド長は未測定、必要条件を示す' '未測定/True/True' "$($row['測定状態'])/$($row['原本（バイト）'] -gt 0)/$($row['状態の詳細'] -like '*JDK 17 以上（推奨 21）*既存の class を取り込んでください*')" $row['状態の詳細']
 $first = ($book['01_調査概要'].Values | ForEach-Object { $_[1] }) -join "`n"
 Add-Case 'A-nojdk-overview' '未測定を「問題なし」と表示しない。原本の大きい順は参考と明記' 'True/True' "$($first -like '*上限を超えるか判定できません*')/$($first -like '*参考: 原本の大きい順（メソッド長の大小を示すものではない）*')"
 $inc = @($d.war.passiveIncludes | Where-Object { $_.parent -eq '/include/small-parent.jsp' })

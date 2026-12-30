@@ -73,12 +73,12 @@ if ($Part -eq 'Estimate') {
     Add-Case 'H-console' '画面の出力で、推定値であることを示す' $true ($main.Text -like '*憶測モードのメソッド長は推定値*') (($main.Text -split "\r?\n" | Where-Object { $_ -like "*憶測モードのメソッド長は推定値*" }) -join " ")
     $book = Read-Xlsx $main.Info.excel
     $advice = @($d.newVersionRemedies | Where-Object { $_.key -eq '/limit/over.jsp' })[0]
-    Add-Case 'H-variants' '憶測モードでは全 16 条件を推定として記録し、成功した候補も実測を促す' '16/0/True' "$($d.settingTrials.Count)/$(@($d.settingTrials | Where-Object { $_.kind -ne '推定' }).Count)/$($advice.advice -like '*推定上の候補*実測*')" $advice.advice
+    Add-Case 'H-variants' '憶測モードでは全 16 条件を推定として記録し、成功した候補も実測を促す' '16/0/True' "$($d.settingTrials.Count)/$(@($d.settingTrials | Where-Object { $_.kind -ne '推定' }).Count)/$($advice.advice -like '*推定では成功*実測してから*')" $advice.advice
     $bad = @(foreach ($s in $book.Keys) { if (-not @($book[$s].Values | Where-Object { $_[0] -eq 's' -and $_[1] -like '*推定値*' }).Count) { $s } })
     Add-Case 'H-report' '全シートに推定値と明記する' '' ($bad -join ',') $main.Info.excel
     $table = Get-Table $book['02_版間比較'] 4
     $jump = @($table | Where-Object { $_['対象パス'] -eq '/limit/jump.jsp' })[0]
-    Add-Case 'H-diff' '比較シートに推定値だけを表示し、差は新版から旧版を引いた値とする' 'True/False' "$($jump['推定差 M（新版 − 旧版）'] -eq ($jump['8.1.9 推定 M'] - $jump['8.1.0 推定 M']))/$($jump.ContainsKey('新−旧 最大メソッド'))"
+    Add-Case 'H-diff' '比較シートに推定値だけを表示し、差は新版から旧版を引いた値とする' 'True/False' "$($jump['推定の差（新版 − 旧版）'] -eq ($jump['8.1.9 推定の最大メソッド長'] - $jump['8.1.0 推定の最大メソッド長']))/$($jump.ContainsKey('新−旧 最大メソッド'))"
     $x = [IO.Path]::GetFullPath((Join-Path $WorkRoot 'no-jdk')); [void][IO.Directory]::CreateDirectory($x)
     $r = Wait-Audit (Begin @{ War = (Join-Path $wars 'patterns.war'); Mode = 'Estimate'; Java = $x; WorkDir = (Join-Path $WorkRoot 'work-nojdk') } $ToolRoot)
     Add-Case 'H-no-jdk' 'JDK のパスが誤っていれば、指定を促す' $true ($r.Text -like '*bin\java.exe がない*' -and $r.Text -like '*JDK 21 のフォルダーを指定する*') (($r.Text -split "\r?\n" | Where-Object { $_ -like "*bin\java.exe*" -or $_ -like "*JDK 21 のフォルダーを指定する*" }) -join " ")

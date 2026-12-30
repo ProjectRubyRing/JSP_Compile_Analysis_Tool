@@ -150,8 +150,11 @@ function Read-Xlsx([string]$Path) {
     } finally { $z.Dispose() }
 }
 
-function Get-Table($Sheet, [int]$HeaderRow) {
-    <# 見出し行の名前 → 値 の表にして返す。同じ見出しが 2 回目以降に出たら「名前#2」とする #>
+function Get-Table($Sheet, $Header) {
+    <# 見出し行の名前 → 値 の表にして返す。Header は行番号か、A 列の見出しの文字列。同じ見出しが 2 回目以降に出たら「名前#2」とする #>
+    $HeaderRow = 0
+    if ($Header -is [int]) { $HeaderRow = $Header }
+    else { foreach ($k in $Sheet.Keys) { if ($k -match '^A(\d+)$' -and $Sheet[$k][1] -ceq $Header) { $HeaderRow = [int]$Matches[1]; break } } }
     $cols = @{}
     $seen = @{}
     foreach ($k in $Sheet.Keys) {
