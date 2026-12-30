@@ -3,27 +3,20 @@ on: { push: { branches: [ 'tmp/verify' ] } }
 permissions: { contents: read }
 env: { PYTHONUTF8: '1' }
 jobs:
-  test:
+  sample:
     runs-on: windows-2022
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        what: [ 'Unit,Bat,Excel', 'Passive-NoJdk,Passive-Input,Passive-Output', 'Existing-Provenance,Existing-Damaged,Existing-Mapping', 'Trap-Stuck,Trap-Cancel', 'Compile', 'Modes-Estimate', 'Modes-Zip', 'Gui' ]
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with: { path: work }
       - name: run
         shell: pwsh
         run: |
-          foreach ($f in Get-ChildItem work\tests -Recurse -Include *.ps1, *.psm1) { $t = [IO.File]::ReadAllText($f.FullName); $u = $t -replace 'CreateNoWindow = (\$?)true', 'CreateNoWindow = $1false'; if ($u -cne $t) { [IO.File]::WriteAllText($f.FullName, $u, [Text.UTF8Encoding]::new($true)); "patched $($f.Name)" } }
           Copy-Item work D:\v\work -Recurse -Force
           Set-Culture ja-JP; chcp 932 | Out-Null
-          New-Item -ItemType Directory D:\v\tw, D:\v\res | Out-Null
-          if ('${{ matrix.what }}' -eq 'Gui') { New-Item -ItemType Directory D:\v\tw\Gui | Out-Null; powershell.exe -NoProfile -File D:\v\work\tests\Build-Fixtures.ps1 -JdkHome $env:JAVA_HOME_21_X64 | Out-Null; powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\tests\Test-Gui.ps1 -JdkHome $env:JAVA_HOME_21_X64 -WorkRoot D:\v\tw\Gui -ResultDir D:\v\res -NoExcel *> D:\v\tests.log; Copy-Item D:\v\tw\Gui\shots D:\v\res\shots -Recurse }
-          else {
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& 'D:\v\work\tests\Run-Tests.ps1' -JdkHome '$env:JAVA_HOME_21_X64' -WorkRoot D:\v\tw -ResultDir D:\v\res -Group ${{ matrix.what }}" *> D:\v\tests.log
-          }
-          python work\ci\emit.py cases D:\v\res
-          python work\ci\emit.py tar D:\v\res D:\v\tests.log
+          powershell.exe -NoProfile -File D:\v\work\tests\Build-Fixtures.ps1 -JdkHome $env:JAVA_HOME_21_X64 *> D:\v\fix.log
+          powershell.exe -NoProfile -File D:\v\work\tests\New-TestWar.ps1 -OutDir D:\v\wars *>> D:\v\fix.log
+          python work\ci\cases.py D:\v\wars
+          powershell.exe -NoProfile -File work\ci\time.ps1 -Mode Zip -Jdk $env:JAVA_HOME_21_X64
+          python work\ci\emit.py tar D:\v\out
           exit 0

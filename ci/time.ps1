@@ -16,8 +16,4 @@ function Run([string]$Tool, [string]$War, [string]$Tag) {
     foreach ($d in $dir) { if (Test-Path "$($d.FullName)\logs") { Remove-Item "$($d.FullName)\logs" -Recurse -Force } }
 }
 "CPU $([Environment]::ProcessorCount) MEM $([Math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1))GB"
-# 1 回目は補助プログラムの用意を含むため、別に数える
-Run base case_ok warm-base; Run work case_ok warm-work
-foreach ($i in 1, 2) { Run base main "main-base-$i"; Run work main "main-work-$i" }
-Run base large 'large-base'; Run work large 'large-work'
-foreach ($c in 'case_all', 'case_none', 'case_mix') { Run work $c $c }
+foreach ($c in 'case_all', 'case_break', 'case_none', 'main') { Run work $c $c }
