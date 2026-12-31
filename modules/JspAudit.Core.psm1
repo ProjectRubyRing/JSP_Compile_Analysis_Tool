@@ -357,7 +357,7 @@ function New-JspAuditPlan {
         $comparison = if ($Request.SkipSettingComparison) { '基準だけを測定します。' } else { '基準と 7 通りの設定で比較します。タグ検証クラスなどが版ごとに繰り返し実行されることがあります。' }
         & $check 'JSP 設定比較' 'OK' $comparison ''
         if ($Request.TrustWar) { & $check 'WAR の信頼確認' 'OK' '利用者が信頼できる WAR と確認しました' '' }
-        else { & $check 'WAR の信頼確認' '注意' 'コンパイル中に WAR 内のタグ検証クラスなどが動く可能性があります。信頼の確認がなければ、ファイル一覧の作成と既存 class の読み取りだけを行います' '信頼できる WAR なら、確認欄にチェックを入れてください（CLI は -TrustWar）' }
+        else { & $check 'WAR の信頼確認' '注意' 'コンパイル中に WAR 内のタグ検証クラスなどが動く可能性があります。信頼の確認がなければ、ファイル一覧の作成と既存 class の読み取りだけを行います。' '信頼できる WAR なら、確認欄にチェックを入れてください（CLI は -TrustWar）' }
     }
 
     # --- エンジンの読込み確認 ---
