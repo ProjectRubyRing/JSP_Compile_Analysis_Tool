@@ -3,9 +3,9 @@ on: { push: { branches: [ 'tmp/verify' ] } }
 permissions: { contents: read }
 env: { PYTHONUTF8: '1' }
 jobs:
-  tests:
+  samples:
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with: { path: work, ref: feature/review-bugs-wording-speed }
@@ -16,38 +16,13 @@ jobs:
         run: |
           Set-Culture ja-JP; chcp 932 | Out-Null
           Copy-Item work D:\v\work -Recurse -Force
-          New-Item -ItemType Directory D:\v\tw, D:\v\res, D:\v\work\build\cache\fixtures | Out-Null
-          Copy-Item ci\ci\test-classes.jar D:\v\work\build\cache\fixtures
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\build\Build.ps1 -Task DistZip *> D:\v\build.log
-          "BUILD exit $LASTEXITCODE"
-          python ci\ci\patch.py D:\v\work
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ci\ci\tests.ps1 -Jdk $env:JAVA_HOME_21_X64
-          New-Item -ItemType Directory D:\v\tw\Zip | Out-Null
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\tests\Test-Zip.ps1 -ToolRoot D:\v\work -ResultDir D:\v\res -JdkHome $env:JAVA_HOME_21_X64 -WorkRoot D:\v\tw\Zip *> D:\v\res\Zip.log
-          "ZIP exit $LASTEXITCODE"
-          python ci\ci\emit.py cases D:\v\res
-          python ci\ci\emit.py tar D:\v\res D:\v\build.log
-          exit 0
-  compare:
-    runs-on: windows-2022
-    timeout-minutes: 40
-    strategy: { fail-fast: false, matrix: { wars: [ 'patterns,mappings,deep,long,halt,main', 'mid,steps,hostile,container' ] } }
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: base, ref: main }
-      - uses: actions/checkout@v4
-        with: { path: work, ref: feature/review-bugs-wording-speed }
-      - uses: actions/checkout@v4
-        with: { path: ci }
-      - name: run
-        shell: pwsh
-        run: |
-          Set-Culture ja-JP; chcp 932 | Out-Null
-          foreach ($t in 'base', 'work') { Copy-Item $t D:\v\$t -Recurse -Force; New-Item -ItemType Directory D:\v\$t\build\cache\fixtures | Out-Null; Copy-Item ci\ci\test-classes.jar D:\v\$t\build\cache\fixtures }
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& D:\v\work\tests\New-TestWar.ps1 -OutDir D:\v\wars -Name main, patterns, steps, hostile, container, mappings, halt, deep"
-          python ci\ci\wars.py D:\v\wars
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& ci\ci\cmp.ps1 -Jdk '$env:JAVA_HOME_21_X64' -War ${{ matrix.wars }}"
-          foreach ($w in '${{ matrix.wars }}' -split ',') { python ci\ci\cmpjson.py base-$w work-$w 12 --num }
-          Get-ChildItem D:\v\out\*-long.txt | ForEach-Object { python -c "import sys;print(ascii(open(sys.argv[1],encoding='utf-8').read()[-6000:]))" $_.FullName }
-          if (Test-Path D:\v\out\work-main) { python ci\ci\emit.py tar D:\v\out\work-main }
+          New-Item -ItemType Directory D:\v\wars, D:\v\work\build\cache\fixtures | Out-Null; Copy-Item ci\ci\test-classes.jar D:\v\work\build\cache\fixtures
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& D:\v\work\tests\New-TestWar.ps1 -OutDir D:\v\wars -Name main"
+          python ci\ci\cases.py D:\v\wars
+          foreach ($c in 'case_break', 'case_mix') {
+            powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\JspAudit.ps1 -Cli -War D:\v\wars\$c.war -TrustWar -Mode Estimate -Java $env:JAVA_HOME_21_X64 -OutDir D:\v\out\$c -WorkDir D:\v\w *> D:\v\$c.txt
+            "RUN $c exit $LASTEXITCODE"
+          }
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\JspAudit.ps1 -Cli -CheckOnly -War D:\v\wars\case_mix.war -Mode Estimate -Java $env:JAVA_HOME_21_X64 *> D:\v\check.txt
+          python ci\ci\emit.py tar D:\v\out D:\v\case_break.txt D:\v\case_mix.txt D:\v\check.txt
           exit 0
