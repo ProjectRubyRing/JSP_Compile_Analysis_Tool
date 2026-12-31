@@ -23,6 +23,30 @@ jobs:
           python ci\ci\emit.py cases D:\v\res
           python ci\ci\emit.py tar D:\v\res D:\v\tw\shots
           exit 0
+  tests:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: work, ref: feature/review-bugs-wording-speed }
+      - uses: actions/checkout@v4
+        with: { path: ci }
+      - name: run
+        shell: pwsh
+        run: |
+          Set-Culture ja-JP; chcp 932 | Out-Null
+          Copy-Item work D:\v\work -Recurse -Force
+          New-Item -ItemType Directory D:\v\tw, D:\v\res, D:\v\work\build\cache\fixtures | Out-Null
+          Copy-Item ci\ci\test-classes.jar D:\v\work\build\cache\fixtures
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\build\Build.ps1 -Task DistZip *> D:\v\build.log
+          "BUILD exit $LASTEXITCODE"
+          python ci\ci\patch.py D:\v\work
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ci\ci\tests.ps1 -Jdk $env:JAVA_HOME_21_X64 -Only
+          New-Item -ItemType Directory D:\v\tw\Zip | Out-Null
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\tests\Test-Zip.ps1 -ToolRoot D:\v\work -ResultDir D:\v\res -JdkHome $env:JAVA_HOME_21_X64 -WorkRoot D:\v\tw\Zip *> D:\v\res\Zip.log
+          "ZIP exit $LASTEXITCODE"
+          python ci\ci\emit.py cases D:\v\res
+          exit 0
   long:
     runs-on: windows-2022
     timeout-minutes: 15
@@ -39,10 +63,10 @@ jobs:
           Set-Culture ja-JP; chcp 932 | Out-Null
           $k = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'; "LongPathsEnabled $((Get-ItemProperty $k).LongPathsEnabled)"; Set-ItemProperty $k LongPathsEnabled 0
           foreach ($t in 'base', 'work') { Copy-Item $t D:\v\$t -Recurse -Force; New-Item -ItemType Directory D:\v\$t\build\cache\fixtures | Out-Null; Copy-Item ci\ci\test-classes.jar D:\v\$t\build\cache\fixtures }
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& D:\v\work\tests\New-TestWar.ps1 -OutDir D:\v\wars -Name main"
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& D:\v\work\tests\New-TestWar.ps1 -OutDir D:\v\wars -Name main, hostile"
           python ci\ci\wars.py D:\v\wars
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& ci\ci\cmp.ps1 -Jdk '$env:JAVA_HOME_21_X64' -War long2"
-          python ci\ci\cmpjson.py base-long2 work-long2 12 --num
-          Get-ChildItem D:\v\out\*-long2.txt | ForEach-Object { python -c "import sys;print(ascii(open(sys.argv[1],encoding='utf-8').read()[-6000:]))" $_.FullName }
-          cmd /c dir /s /b D:\v\work-base D:\v\work-work | Select-String lane_ | Select-Object -First 10 | ForEach-Object { $_.Line.Length }
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& ci\ci\cmp.ps1 -Jdk '$env:JAVA_HOME_21_X64' -War hostile, long3"
+          foreach ($w in 'hostile', 'long3') { python ci\ci\cmpjson.py base-$w work-$w 20 --num }
+          Get-ChildItem D:\v\out\*-long3.txt | ForEach-Object { python -c "import sys;print(ascii(open(sys.argv[1],encoding='utf-8').read()[-6000:]))" $_.FullName }
+          cmd /c dir /s /b D:\v\work-base D:\v\work-work | Select-String 'lane_' | Select-Object -First 5 | ForEach-Object { "LEFT $($_.Line.Length) $($_.Line)" }
           exit 0

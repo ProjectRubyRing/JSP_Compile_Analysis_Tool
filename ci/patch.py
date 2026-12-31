@@ -16,6 +16,7 @@ def modes(t):
 edit(root+'/tests/Test-Modes.ps1',modes)
 def existing(t):
     t=t.replace("$zips = Get-FixtureZips","$zips = @{ Mode = 'Estimate' }")
+    t=t.replace(r"'^r\d+\\b\d+\\'",r"'^r\d+\\(\w+\\)?b\d+\\'")
     return t.replace("lane_old\\scratch","lane_estOld\\scratch").replace("lane_new\\scratch","lane_estNew\\scratch")
 edit(root+'/tests/Test-Existing.ps1',existing)
 def trap(t):

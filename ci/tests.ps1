@@ -1,7 +1,9 @@
 # 検証専用: JAR を取得せずに動かせる試験を、独立した組ごとに並行して動かす
-param([string]$Jdk)
+param([string]$Jdk, [switch]$Only)
 $t = 'D:\v\work'; $res = 'D:\v\res'; $queue = New-Object Collections.Queue
-foreach ($g in 'Existing-Provenance', 'Modes-Estimate', 'Trap-Stuck', 'Trap-Cancel', 'Passive-Output', 'Passive-Input', 'Existing-Damaged', 'Existing-Mapping', 'Passive-NoJdk', 'Bat', 'Unit') { $queue.Enqueue($g) }
+$all = 'Existing-Provenance', 'Modes-Estimate', 'Trap-Stuck', 'Trap-Cancel', 'Passive-Output', 'Passive-Input', 'Existing-Damaged', 'Existing-Mapping', 'Passive-NoJdk', 'Bat', 'Unit'
+if ($Only) { $all = 'Existing-Provenance', 'Existing-Damaged', 'Existing-Mapping', 'Unit' }
+foreach ($g in $all) { $queue.Enqueue($g) }
 $running = @()
 while ($queue.Count -or $running.Count) {
     while ($queue.Count -and $running.Count -lt 3) {
