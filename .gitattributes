@@ -1,0 +1,4 @@
+# Windows で実行するスクリプトは、どの方法で取得しても CRLF にする（GitHub の「Download ZIP」や autocrlf=false の clone でも同じ）
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+*.psm1 text eol=crlf
