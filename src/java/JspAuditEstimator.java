@@ -75,6 +75,7 @@ import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.BreakTree;
 import com.sun.source.tree.CaseTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
@@ -86,6 +87,7 @@ import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.StatementTree;
@@ -130,20 +132,41 @@ public final class JspAuditEstimator {
 
     private final Map<String, List<String>> job;
     private final PrintStream events;
-    private File shared;
-    War war;
-    WebXml web;
-    Taglibs taglibs;
-    ClassLoader loader;
-    List<File> classPath;
+    /** この測定の出力先。 */
+    private final File scratch;
+    private final ExecutorService pool;
+    final War war;
+    final WebXml web;
+    final Taglibs taglibs;
+    final URLClassLoader loader;
+    final List<File> classPath;
     /** 8.1.9 の書き方（カスタムタグの後始末を 2 か所に出力する）で組み立てるか。 */
-    boolean doubleCleanup;
-    /** タグファイル（key）→ 単独のコンパイル結果。 */
-    private final Map<String, Unit> tagUnits = new ConcurrentHashMap<>();
+    final boolean doubleCleanup;
 
-    private JspAuditEstimator(Map<String, List<String>> job, PrintStream events) {
+    /** 1 つの JSP 設定での測定。タグ検証クラスなどの WAR のコードは、設定ごとに新しいクラスローダーで読み込む。 */
+    private JspAuditEstimator(Map<String, List<String>> job, PrintStream events, ExecutorService pool, War war, WebXml web, File api, File scratch) throws Exception {
         this.job = job;
         this.events = events;
+        this.pool = pool;
+        this.war = war;
+        this.web = web;
+        this.scratch = scratch;
+        doubleCleanup = "8.1.9".equals(one(job, "estimate"));
+        List<File> jars = new ArrayList<>();
+        for (String j : list(job, "appJar")) {
+            jars.add(new File(j));
+        }
+        // WAR に JSTL などの実物が入っていればそれを使い、無いものだけを代用品で補う。API は常に代用品が先
+        List<File> path = new ArrayList<>(List.of(new File(api, "api")));
+        path.addAll(jars);
+        path.add(new File(api, "jstl"));
+        List<URL> urls = new ArrayList<>();
+        for (File f : path) {
+            urls.add(f.toURI().toURL());
+        }
+        loader = new URLClassLoader(urls.toArray(new URL[0]), ClassLoader.getPlatformClassLoader());
+        classPath = List.copyOf(path);
+        taglibs = new Taglibs(this, list(job, "extraJar"));
     }
 
     public static void main(String[] args) throws Exception {
@@ -151,7 +174,7 @@ public final class JspAuditEstimator {
         System.setOut(System.err);
         int code;
         try {
-            code = new JspAuditEstimator(readJob(Path.of(args[0])), events).run();
+            code = run(readJob(Path.of(args[0])), events);
         } catch (OutOfMemoryError e) {
             code = 5;
         } catch (Throwable t) {
@@ -164,100 +187,103 @@ public final class JspAuditEstimator {
         Runtime.getRuntime().halt(code);
     }
 
-    private int run() throws Exception {
+    private static int run(Map<String, List<String>> job, PrintStream events) throws Exception {
         if (ToolProvider.getSystemJavaCompiler() == null) {
-            throw new IllegalStateException("javac がない Java（JRE）が指定されている。JDK を指定する: " + System.getProperty("java.home"));
+            throw new IllegalStateException("指定された Java には javac がありません（JRE）。JDK を指定してください: " + System.getProperty("java.home"));
         }
-        shared = new File(one("shared"));
-        File api = Stubs.prepare(new File(one("stubs")), new File(shared, "api"));
+        File api = Stubs.prepare(new File(one(job, "stubs")), new File(one(job, "shared"), "api"));
         String version = System.getProperty("java.version");
-        emit(map("ev", "engine",
+        emit(events, map("ev", "engine",
             "java", map("version", version, "runtime", System.getProperty("java.runtime.version"), "vendor", System.getProperty("java.vendor"),
                 "vendorVersion", System.getProperty("java.vendor.version"), "vm", System.getProperty("java.vm.name"), "home", System.getProperty("java.home"),
                 "encoding", System.getProperty("file.encoding"), "locale", String.valueOf(Locale.getDefault()),
                 "maxMemory", Runtime.getRuntime().maxMemory(), "arch", System.getProperty("os.arch")),
-            "jastowVersion", "使わない（同じ形の Java を独自に組立て）", "ecjVersion", "使わない（javac " + version + "）", "undertowVersion", "使わない",
+            "jastowVersion", "使いません（同じ形の Java を、このツールで組み立てます）", "ecjVersion", "使いません（javac " + version + "）", "undertowVersion", "使いません",
             "classes", List.of(), "appView", List.of(), "resolved", List.of(), "unresolved", List.of(), "moduleFinder", null));
-        if (!list("probe").isEmpty()) {
-            emit(map("ev", "end", "done", 0));
+        if (!list(job, "probe").isEmpty()) {
+            emit(events, map("ev", "end", "done", 0));
             return 0;
         }
 
-        doubleCleanup = "8.1.9".equals(one("estimate"));
-        war = new War(Path.of(one("resources")));
-        web = new WebXml(war);
-        List<URL> urls = new ArrayList<>();
-        List<File> jars = new ArrayList<>();
-        for (String j : list("appJar")) {
-            jars.add(new File(j));
+        War war = new War(Path.of(one(job, "resources")));
+        WebXml web = new WebXml(war);
+        // javac は、長い else if の並びや文字列の連結を、入れ子の深さだけ再帰して処理する。既定のスタックでは 600 個ほどで足りなくなるので広げる
+        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Integer.parseInt(one(job, "threads"))), r -> new Thread(null, r, "compile", 256L << 20));
+        int done = 0;
+        if (list(job, "trial").isEmpty()) {
+            done = new JspAuditEstimator(job, events, pool, war, web, api, new File(one(job, "scratch"))).measure(list(job, "init"));
         }
-        // WAR に JSTL などの実物が入っていればそれを使い、無いものだけを代用品で補う。API は常に代用品が先
-        List<File> path = new ArrayList<>(List.of(new File(api, "api")));
-        path.addAll(jars);
-        path.add(new File(api, "jstl"));
-        for (File f : path) {
-            urls.add(f.toURI().toURL());
+        // 設定を変えた測定は、同じ版のものを 1 つの JVM で続けて行う。設定ごとの起動と、動き始めの遅い時間を省くため
+        Map<String, List<String>> init = byName(job, "trialInit");
+        for (String line : list(job, "trial")) {
+            int tab = line.indexOf('\t');
+            String id = line.substring(0, tab);
+            System.err.println("@@trial " + id);
+            emit(events, map("ev", "trial", "id", id));
+            done += new JspAuditEstimator(job, events, pool, war, web, api, new File(line.substring(tab + 1))).measure(init.getOrDefault(id, List.of()));
+            emit(events, map("ev", "trial-end", "id", id));
         }
-        loader = new URLClassLoader(urls.toArray(new URL[0]), ClassLoader.getPlatformClassLoader());
-        classPath = List.copyOf(path);
-        taglibs = new Taglibs(this, list("extraJar"));
-        emit(map("ev", "webapp", "servletVersion", web.version(), "versionBasis", web.versionBasis, "metadataComplete", web.metadataComplete,
-            "jspConfig", web.hasJspConfig, "groups", web.describe(), "tlds", taglibs.report(), "notes", web.notes, "problems", taglibs.problems));
-
-        File scratch = new File(one("scratch"));
-        int[] count = {0};
-        compileAll(null, list("init"), list("unit"), scratch, count);
-        Map<String, List<String>> named = byServlet("named");
-        Map<String, List<String>> init = byServlet("namedInit");
-        for (Map.Entry<String, List<String>> e : named.entrySet()) {
-            compileAll(e.getKey(), init.getOrDefault(e.getKey(), List.of()), e.getValue(), scratch, count);
-        }
-        emit(map("ev", "end", "done", count[0]));
+        pool.shutdown();
+        emit(events, map("ev", "end", "done", done));
         return 0;
     }
 
+    private int measure(List<String> init) throws Exception {
+        emit(map("ev", "webapp", "servletVersion", web.version(), "versionBasis", web.versionBasis, "metadataComplete", web.metadataComplete,
+            "jspConfig", web.hasJspConfig, "groups", web.describe(), "tlds", taglibs.report(), "notes", web.notes, "problems", taglibs.problems));
+        int[] count = {0};
+        compileAll(null, init, list(job, "unit"), count);
+        Map<String, List<String>> named = byName(job, "named");
+        Map<String, List<String>> namedInit = byName(job, "namedInit");
+        for (Map.Entry<String, List<String>> e : named.entrySet()) {
+            compileAll(e.getKey(), namedInit.getOrDefault(e.getKey(), List.of()), e.getValue(), count);
+        }
+        loader.close();
+        return count[0];
+    }
+
     /** 同じ JSP 設定で処理する 1 組。Windows で同じファイル名になる（大小文字だけが違う）ページは、別の出力先に分ける。 */
-    private void compileAll(String servlet, List<String> init, List<String> uris, File scratch, int[] count) throws Exception {
+    private void compileAll(String servlet, List<String> init, List<String> uris, int[] count) throws Exception {
         if (uris.isEmpty()) {
             return;
         }
         Options options = new Options(init);
         emit(options.describe(servlet));
         File base = new File(scratch, servlet == null ? "p" : "n" + count[0]);
+        // タグファイル（key）→ 単独のコンパイル結果。長さは JSP 設定で変わるので、設定の違う組とは共有しない
+        Map<String, Unit> tags = new ConcurrentHashMap<>();
         Map<String, Integer> used = new HashMap<>();
-        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Integer.parseInt(one("threads"))));
         List<Future<?>> futures = new ArrayList<>();
         for (String uri : uris) {
             Unit u = Unit.page(this, options, uri, null);
             int n = used.merge(u.className.toLowerCase(Locale.ENGLISH), 1, Integer::sum);
             u.dir = new File(base, "b" + n);
             count[0]++;
-            futures.add(pool.submit(() -> compile(u)));
+            futures.add(pool.submit(() -> compile(u, tags, new File(base, "tags"))));
         }
-        pool.shutdown();
         for (Future<?> f : futures) {
             f.get();
         }
     }
 
-    private void compile(Unit u) {
+    private void compile(Unit u, Map<String, Unit> tagUnits, File tagDir) {
         emit(map("ev", "start", "uri", u.uri));
         u.compile();
         // 使っているタグファイルを（そこから使われるものも含めて）コンパイルし、失敗があれば、このページも失敗として扱う
-        String failed = compileTags(u);
+        Unit failed = compileTags(u, tagUnits, tagDir);
         if (failed != null && u.phase != null && !"init".equals(u.phase)) {
-            u.failedTag = failed;
+            u.failedTag = failed.tag.key;
             u.ok = false;
-            Unit t = tagUnits.get(failed);
             u.diags.clear();
-            u.diags.addAll(t.diags);
-            u.exception = t.exception;
+            u.diags.addAll(failed.diags);
+            u.exception = failed.exception;
         }
         emit(u.toEvent());
     }
 
-    private String compileTags(Unit u) {
-        String failed = null;
+    /** 失敗したタグファイルのうち、最初に見つかったもの。なければ null。 */
+    private Unit compileTags(Unit u, Map<String, Unit> tagUnits, File tagDir) {
+        Unit failed = null;
         Deque<TagFile> queue = new ArrayDeque<>(u.tagFiles.values());
         Set<String> seen = new HashSet<>();
         while (!queue.isEmpty()) {
@@ -265,10 +291,10 @@ public final class JspAuditEstimator {
             if (!seen.add(f.key)) {
                 continue;
             }
-            Unit t = tagUnits.computeIfAbsent(f.key, k -> Unit.tag(this, u.options, f, new File(new File(one("scratch")), "tags")));
+            Unit t = tagUnits.computeIfAbsent(f.key, k -> Unit.tag(this, u.options, f, tagDir));
             t.compileOnce(this);
             if (!t.ok && failed == null) {
-                failed = f.key;
+                failed = t;
             }
             queue.addAll(t.tagFiles.values());
         }
@@ -300,21 +326,22 @@ public final class JspAuditEstimator {
         return out;
     }
 
-    private List<String> list(String key) {
+    private static List<String> list(Map<String, List<String>> job, String key) {
         return job.getOrDefault(key, List.of());
     }
 
-    private String one(String key) {
-        List<String> v = list(key);
+    private static String one(Map<String, List<String>> job, String key) {
+        List<String> v = list(job, key);
         if (v.size() != 1) {
             throw new IllegalArgumentException("job: " + key + " must appear exactly once");
         }
         return v.get(0);
     }
 
-    private Map<String, List<String>> byServlet(String key) {
+    /** 「名前 TAB 値」の並びを、名前（jsp-file のサーブレット名や、設定の ID）ごとにまとめる。 */
+    private static Map<String, List<String>> byName(Map<String, List<String>> job, String key) {
         Map<String, List<String>> out = new LinkedHashMap<>();
-        for (String s : list(key)) {
+        for (String s : list(job, key)) {
             int tab = s.indexOf('\t');
             out.computeIfAbsent(s.substring(0, tab), k -> new ArrayList<>()).add(s.substring(tab + 1));
         }
@@ -330,6 +357,10 @@ public final class JspAuditEstimator {
     }
 
     void emit(Map<String, Object> event) {
+        emit(events, event);
+    }
+
+    private static void emit(PrintStream events, Map<String, Object> event) {
         StringBuilder b = new StringBuilder(256);
         json(b, event);
         synchronized (events) {
@@ -601,10 +632,10 @@ public final class JspAuditEstimator {
             } catch (OutOfMemoryError e) {
                 Runtime.getRuntime().halt(5);
             } catch (StackOverflowError e) {
-                fail(CAT_OTHER, "入れ子が深すぎて解析できない: " + e);
+                fail(CAT_OTHER, "入れ子が深すぎて解析できません: " + e);
             } catch (Exception | LinkageError e) {
                 e.printStackTrace(System.err);
-                fail(CAT_OTHER, "憶測モードで扱えない: " + e);
+                fail(CAT_OTHER, "憶測モードで扱えません: " + e);
             }
             millis = (System.nanoTime() - start) / 1_000_000L;
         }
@@ -628,7 +659,7 @@ public final class JspAuditEstimator {
             for (Object[] m : tooLong) {
                 boolean init = m[0].equals("<clinit>");
                 diags.add(map("src", "estimate", "name", init ? "BytecodeExceeds64KLimitForClinit" : "BytecodeExceeds64KLimit", "args", init ? List.of() : List.of(m[0], m[1]),
-                    "category", CAT_TOO_LONG, "java", java.getPath(), "size", m[2], "msg", (init ? "static の初期化" : "メソッド " + m[0] + "(" + m[1] + ")") + " が上限の 65,535 バイトを超える（推定 "
+                    "category", CAT_TOO_LONG, "java", java.getPath(), "size", m[2], "msg", (init ? "static の初期化" : "メソッド " + m[0] + "(" + m[1] + ")") + " が上限の 65,535 バイトを超えます（推定 "
                         + String.format(Locale.ROOT, "%,d", (Integer) m[2]) + " バイト）"));
             }
         }
@@ -738,7 +769,7 @@ public final class JspAuditEstimator {
                 }
             }
             if (config != null && own != null && !config.equalsIgnoreCase(own) && !(config.toUpperCase(Locale.ENGLISH).startsWith("UTF-16") && own.toUpperCase(Locale.ENGLISH).startsWith("UTF-16"))) {
-                throw new JspError(CAT_ENCODING, path, 1, "jsp-property-group の page-encoding（" + config + "）と、page ディレクティブの指定（" + own + "）が違う");
+                throw new JspError(CAT_ENCODING, path, 1, "jsp-property-group の page-encoding（" + config + "）と、page ディレクティブの指定（" + own + "）が違います");
             }
             String name = bom;
             if (name == null && xml) {
@@ -757,7 +788,7 @@ public final class JspAuditEstimator {
             try {
                 return new Source(path, new String(b, Charset.forName(name == null ? "ISO-8859-1" : name)), xml);
             } catch (IllegalArgumentException e) {
-                throw new JspError(CAT_ENCODING, path, 1, "知らない文字コードが指定されている: " + name);
+                throw new JspError(CAT_ENCODING, path, 1, "知らない文字コードが指定されています: " + name);
             }
         }
     }
@@ -783,7 +814,7 @@ public final class JspAuditEstimator {
 
         int major = 6;
         int minor;
-        String versionBasis = "web.xml なし（EAP は最新版 6.0 とみなす）";
+        String versionBasis = "web.xml なし（EAP は最新の 6.0 とみなします）";
         boolean hasJspConfig;
         boolean metadataComplete;
         final List<Group> groups = new ArrayList<>();
@@ -810,10 +841,10 @@ public final class JspAuditEstimator {
                     metadataComplete = "true".equalsIgnoreCase(root.attributes.get("metadata-complete"));
                     read(root, "WEB-INF/web.xml");
                 } catch (Exception e) {
-                    notes.add("web.xml を解析できない: " + e);
+                    notes.add("web.xml を解析できません: " + e);
                     major = 3;
                     minor = 1;
-                    versionBasis = "web.xml 解析不能のため EAP の既定 3.1 を仮定";
+                    versionBasis = "web.xml を解析できないため、EAP の既定の 3.1 とみなしました";
                 }
             }
             if (metadataComplete) {
@@ -829,7 +860,7 @@ public final class JspAuditEstimator {
                         read(Xml.parse(jar.getInputStream(z).readAllBytes()), e.getKey().substring(1) + "!/META-INF/web-fragment.xml");
                     }
                 } catch (Exception x) {
-                    notes.add(e.getKey() + " の web-fragment.xml を確認できない: " + x);
+                    notes.add(e.getKey() + " の web-fragment.xml を確認できません: " + x);
                 }
             }
         }
@@ -1114,7 +1145,7 @@ public final class JspAuditEstimator {
 
         Taglibs(JspAuditEstimator tool, List<String> extraJars) throws Exception {
             this.tool = tool;
-            prototypes = new File(new File(tool.one("scratch")), "prototypes");
+            prototypes = new File(tool.scratch, "prototypes");
             Files.createDirectories(prototypes.toPath());
             for (Map.Entry<String, File> e : tool.war.files.entrySet()) {
                 String p = e.getKey();
@@ -1141,7 +1172,7 @@ public final class JspAuditEstimator {
                     }
                 }
             } catch (IOException e) {
-                problems.add(path + " の TLD を読めない: " + e);
+                problems.add(path + " の TLD を読み取れません: " + e);
             }
         }
 
@@ -1156,7 +1187,7 @@ public final class JspAuditEstimator {
             try {
                 x = Xml.parse(data);
             } catch (Exception e) {
-                problems.add(origin + " を解析できない: " + e);
+                problems.add(origin + " を解析できません: " + e);
                 return null;
             }
             if (!x.name.equals("taglib")) {
@@ -1257,7 +1288,7 @@ public final class JspAuditEstimator {
                 l = p != null ? p : l;
             }
             if (l == null) {
-                throw new JspError(CAT_TLD, at, "タグライブラリー " + uri + " が、web.xml にも WAR の JAR にも見つからない");
+                throw new JspError(CAT_TLD, at, "タグライブラリー " + uri + " が、web.xml にも WAR の JAR にも見つかりません");
             }
             return l;
         }
@@ -1282,7 +1313,7 @@ public final class JspAuditEstimator {
                 try {
                     l.version = read(base + "implicit.tld", base + "implicit.tld", Files.readAllBytes(implicit.toPath()), null).version;
                 } catch (IOException | RuntimeException e) {
-                    problems.add(base + "implicit.tld を読めない: " + e);
+                    problems.add(base + "implicit.tld を読み取れません: " + e);
                 }
             }
             folders.put(dir, l);
@@ -1312,7 +1343,7 @@ public final class JspAuditEstimator {
             try {
                 c = Class.forName(t.handler, false, tool.loader);
             } catch (ClassNotFoundException | LinkageError e) {
-                throw new JspError(CAT_DEPENDENCY, at, "タグ <" + t.name + "> のクラス " + t.handler + " を読み込めない: " + e);
+                throw new JspError(CAT_DEPENDENCY, at, "タグ <" + t.name + "> のクラス " + t.handler + " を読み込めません: " + e);
             }
             t.iteration = is(c, "IterationTag");
             t.body = is(c, "BodyTag");
@@ -1327,7 +1358,7 @@ public final class JspAuditEstimator {
                     }
                 }
             } catch (IntrospectionException | LinkageError e) {
-                throw new JspError(CAT_DEPENDENCY, at, "タグのクラス " + c.getName() + " が使う型を読み込めない: " + e);
+                throw new JspError(CAT_DEPENDENCY, at, "タグのクラス " + c.getName() + " が使う型を読み込めません: " + e);
             }
             t.handler = c.getCanonicalName();
             for (Attr a : t.attributes.values()) {
@@ -1363,7 +1394,7 @@ public final class JspAuditEstimator {
                 if (jar == null) {
                     File file = tool.war.files.get(path);
                     if (file == null) {
-                        throw new JspError(CAT_INCLUDE, at, "タグファイルが見つからない: " + path);
+                        throw new JspError(CAT_INCLUDE, at, "タグファイルが見つかりません: " + path);
                     }
                     f.data = Files.readAllBytes(file.toPath());
                 } else {
@@ -1372,7 +1403,7 @@ public final class JspAuditEstimator {
                     }
                 }
             } catch (IOException | NullPointerException e) {
-                throw new JspError(CAT_INCLUDE, at, "タグファイルを読めない: " + path);
+                throw new JspError(CAT_INCLUDE, at, "タグファイルを読み取れません: " + path);
             }
             Tag t = new Tag();
             f.info = t;
@@ -1422,7 +1453,7 @@ public final class JspAuditEstimator {
                 }
                 return out;
             } catch (ReflectiveOperationException | LinkageError e) {
-                throw new JspError(CAT_DEPENDENCY, n, "タグ <" + n.name + "> の TagExtraInfo（" + n.tag.tei + "）を実行できない: " + e);
+                throw new JspError(CAT_DEPENDENCY, n, "タグ <" + n.name + "> の TagExtraInfo（" + n.tag.tei + "）を実行できません: " + e);
             }
         }
     }
@@ -1613,13 +1644,13 @@ public final class JspAuditEstimator {
                 } else {
                     File f = tool.war.files.get(file);
                     if (f == null) {
-                        throw new JspError(CAT_INCLUDE, at, "ファイルが見つからない: " + file);
+                        throw new JspError(CAT_INCLUDE, at, "ファイルが見つかりません: " + file);
                     }
                     data = Files.readAllBytes(f.toPath());
                 }
                 return Source.read(file, data, tool.web.find(file), at);
             } catch (IOException e) {
-                throw new JspError(CAT_INCLUDE, at, "ファイルを読めない: " + file + " : " + e);
+                throw new JspError(CAT_INCLUDE, at, "ファイルを読み取れません: " + file + " : " + e);
             }
         }
 
@@ -1657,7 +1688,7 @@ public final class JspAuditEstimator {
                 unit.include(type, n, spec, to, exists);
             }
             if (!exists) {
-                throw new JspError(CAT_INCLUDE, n, "include ディレクティブの取込先が見つからない: " + spec);
+                throw new JspError(CAT_INCLUDE, n, "include ディレクティブの取込先が見つかりません: " + spec);
             }
             List<String> chain = new ArrayList<>();
             for (Node p = parent; p != null; p = p.parent) {
@@ -1667,7 +1698,7 @@ public final class JspAuditEstimator {
             }
             if (chain.contains(to)) {
                 Collections.reverse(chain);
-                throw new JspError(CAT_CYCLE, n, "静的 include が循環している: " + String.join(" → ", chain) + " → " + to);
+                throw new JspError(CAT_CYCLE, n, "静的 include が循環しています: " + String.join(" → ", chain) + " → " + to);
             }
             dependants.add(to);
             Node holder = new Node(Kind.INCLUDED, to, 1, n);
@@ -1684,7 +1715,7 @@ public final class JspAuditEstimator {
                     }
                     String before = settings.putIfAbsent(k, e.getValue());
                     if (before != null && !before.equals(e.getValue()) && !(k.equals("buffer") && before.equals(config.buffer))) {
-                        throw new JspError(CAT_SYNTAX, n, "ディレクティブの " + k + " が 2 回指定され、値が違う: " + before + " と " + e.getValue());
+                        throw new JspError(CAT_SYNTAX, n, "ディレクティブの " + k + " が 2 回指定され、値が違います: " + before + " と " + e.getValue());
                     }
                 }
                 elIgnored = flag("isELIgnored", elIgnored);
@@ -1718,7 +1749,7 @@ public final class JspAuditEstimator {
             } else if (n.kind == Kind.DIRECTIVE && n.name.equals("attribute")) {
                 Attr d = new Attr(a.get("name"));
                 if (d.name == null) {
-                    throw new JspError(CAT_TLD, n, "attribute ディレクティブに name がない");
+                    throw new JspError(CAT_TLD, n, "attribute ディレクティブに name がありません");
                 }
                 d.required = Taglibs.truth(a.get("required"));
                 d.fragment = Taglibs.truth(a.get("fragment"));
@@ -1758,7 +1789,7 @@ public final class JspAuditEstimator {
             String key = folder == null ? uri : "urn:jsptagdir:" + folder;
             String before = prefixes.get(prefix);
             if (before != null && !before.equals(key)) {
-                throw new JspError(CAT_TLD, at, "接頭辞 " + prefix + " が、別の uri に割り当て直されている: " + before + " と " + key);
+                throw new JspError(CAT_TLD, at, "接頭辞 " + prefix + " が、別の uri に割り当て直されています: " + before + " と " + key);
             }
             if (!libraries.containsKey(key)) {
                 libraries.put(key, folder == null ? tool.taglibs.byUri(uri, at.file, at) : tool.taglibs.byFolder(folder, at));
@@ -1820,11 +1851,11 @@ public final class JspAuditEstimator {
                 v.attr = t.attributes.get(v.local);
                 v.dynamic = v.attr == null;
                 if (v.dynamic && !t.dynamic) {
-                    throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> に属性 " + v.name + " は定義されていない");
+                    throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> に属性 " + v.name + " は定義されていません");
                 }
                 evaluate(n, v, literalDeferred || t.version < 2.1);
                 if (v.attr != null && v.kind != Value.TEXT && !v.attr.dynamicValue && v.attr.deferredValue == null && v.attr.deferredMethod == null) {
-                    throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> の属性 " + v.name + " に、式は書けない（TLD の rtexprvalue が false）");
+                    throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> の属性 " + v.name + " に、式は書けません（TLD の rtexprvalue が false）");
                 }
                 n.values.add(v);
             }
@@ -1838,14 +1869,14 @@ public final class JspAuditEstimator {
                     v.attr = t.attributes.get(v.local);
                     v.dynamic = v.attr == null;
                     if (v.dynamic && !t.dynamic) {
-                        throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> に属性 " + v.name + " は定義されていない");
+                        throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> に属性 " + v.name + " は定義されていません");
                     }
                     n.values.add(v);
                 }
             }
             for (Attr a : t.attributes.values()) {
                 if (a.required && n.value(a.name) == null && n.values.stream().noneMatch(v -> v.local.equals(a.name))) {
-                    throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> に、必須の属性 " + a.name + " がない");
+                    throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> に、必須の属性 " + a.name + " がありません");
                 }
             }
             n.vars = t.variables.isEmpty() ? tool.taglibs.variables(n) : resolved(n);
@@ -1860,7 +1891,7 @@ public final class JspAuditEstimator {
                 } else if (n.tag.file == null && v.name == null) {
                     Value a = n.value(v.fromAttribute);
                     if (a == null) {
-                        throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> の変数名を決める属性 " + v.fromAttribute + " がない");
+                        throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> の変数名を決める属性 " + v.fromAttribute + " がありません");
                     }
                     Var w = new Var();
                     w.name = a.text;
@@ -1898,13 +1929,13 @@ public final class JspAuditEstimator {
                     }
                 }
                 if (n.value("name") == null) {
-                    throw new JspError(CAT_SYNTAX, n, "jsp:element に name がない");
+                    throw new JspError(CAT_SYNTAX, n, "jsp:element に name がありません");
                 }
             }
             if (n.kind == Kind.INCLUDE || n.kind == Kind.FORWARD || n.kind == Kind.PARAM) {
                 String need = n.kind == Kind.PARAM ? "value" : "page";
                 if (n.value(need) == null) {
-                    throw new JspError(CAT_SYNTAX, n, n.name + " に、必須の属性 " + need + " がない");
+                    throw new JspError(CAT_SYNTAX, n, n.name + " に、必須の属性 " + need + " がありません");
                 }
             }
             if (n.kind == Kind.INCLUDE || n.kind == Kind.FORWARD) {
@@ -1916,10 +1947,10 @@ public final class JspAuditEstimator {
                 String id = n.attributes.get("id");
                 String type = n.attributes.getOrDefault("class", n.attributes.get("type"));
                 if (id == null || type == null) {
-                    throw new JspError(CAT_SYNTAX, n, "jsp:useBean に id または class・type がない");
+                    throw new JspError(CAT_SYNTAX, n, "jsp:useBean に id または class・type がありません");
                 }
                 if (beans.put(id, type) != null) {
-                    throw new JspError(CAT_SYNTAX, n, "jsp:useBean の id が重複している: " + id);
+                    throw new JspError(CAT_SYNTAX, n, "jsp:useBean の id が重複しています: " + id);
                 }
             }
         }
@@ -2048,7 +2079,7 @@ public final class JspAuditEstimator {
         private String until(String end, String what) {
             int e = s.indexOf(end, i);
             if (e < 0) {
-                throw error(what + " が閉じられていない");
+                throw error(what + " が閉じられていません");
             }
             String t = s.substring(i, e);
             i = e + end.length();
@@ -2081,10 +2112,10 @@ public final class JspAuditEstimator {
 
         private void script(Node parent) {
             if (scriptless > 0) {
-                throw error("この場所にはスクリプト要素（<% %> など）を書けない");
+                throw error("この場所にはスクリプト要素（<% %> など）を書けません");
             }
             if (page.scriptingInvalid) {
-                throw error("web.xml の scripting-invalid により、スクリプト要素は使えない");
+                throw error("web.xml の scripting-invalid により、スクリプト要素は使えません");
             }
             Kind kind = at("<%!") || at("<jsp:d") ? Kind.DECLARATION : at("<%=") || at("<jsp:e") ? Kind.EXPRESSION : Kind.SCRIPTLET;
             if (at("<%")) {
@@ -2104,7 +2135,7 @@ public final class JspAuditEstimator {
                 return;
             }
             if (!eat(">")) {
-                throw error("<" + name + "> が閉じられていない");
+                throw error("<" + name + "> が閉じられていません");
             }
             while (true) {
                 int pos = i;
@@ -2118,7 +2149,7 @@ public final class JspAuditEstimator {
             }
             i--;
             if (!endTag(name)) {
-                throw error("<" + name + "> が閉じられていない");
+                throw error("<" + name + "> が閉じられていません");
             }
         }
 
@@ -2146,7 +2177,7 @@ public final class JspAuditEstimator {
             int pos = i;
             int end = El.end(s, i);
             if (end < 0) {
-                throw error("EL 式 " + type + "{ が閉じられていない");
+                throw error("EL 式 " + type + "{ が閉じられていません");
             }
             String t = s.substring(i, end);
             i = end + 1;
@@ -2162,7 +2193,7 @@ public final class JspAuditEstimator {
                 if (page.literalDeferred) {
                     return;
                 }
-                throw new JspError(CAT_SYNTAX, n, "テンプレートの文章の中に #{...} は書けない");
+                throw new JspError(CAT_SYNTAX, n, "テンプレートの文章の中に #{...} は書けません");
             }
             n.el = new El(n.text, page.literalDeferred);
             n.el.resolve(page, n);
@@ -2198,7 +2229,7 @@ public final class JspAuditEstimator {
                 if (name.equals("taglib")) {
                     String prefix = get(a, "prefix");
                     if (prefix == null || (get(a, "uri") == null) == (get(a, "tagdir") == null)) {
-                        throw error("taglib ディレクティブには、prefix と、uri か tagdir のどちらか一方が必要");
+                        throw error("taglib ディレクティブには、prefix と、uri か tagdir のどちらか一方が必要です");
                     }
                     page.taglib(prefix, get(a, "uri"), get(a, "tagdir"), n);
                 }
@@ -2210,15 +2241,15 @@ public final class JspAuditEstimator {
             spaces();
             if (!xml) {
                 if (!eat("%>")) {
-                    throw error("ディレクティブ <%@ " + name + " が閉じられていない");
+                    throw error("ディレクティブ <%@ " + name + " が閉じられていません");
                 }
             } else if (eat(">")) {
                 spaces();
                 if (!endTag("jsp:directive." + name)) {
-                    throw error("<jsp:directive." + name + "> が閉じられていない");
+                    throw error("<jsp:directive." + name + "> が閉じられていません");
                 }
             } else if (!eat("/>")) {
-                throw error("<jsp:directive." + name + "> が閉じられていない");
+                throw error("<jsp:directive." + name + "> が閉じられていません");
             }
         }
 
@@ -2237,7 +2268,7 @@ public final class JspAuditEstimator {
             spaces();
             while (i < s.length() && (Character.isLetter(s.charAt(i)) || s.charAt(i) == '_' || s.charAt(i) == ':')) {
                 if (gap == 0) {
-                    throw error(CAT_SYNTAX, i, "属性と属性の間に空白がない");
+                    throw error(CAT_SYNTAX, i, "属性と属性の間に空白がありません");
                 }
                 int from = i;
                 while (i < s.length() && (Character.isLetterOrDigit(s.charAt(i)) || ".-_:".indexOf(s.charAt(i)) >= 0)) {
@@ -2246,12 +2277,12 @@ public final class JspAuditEstimator {
                 String name = s.substring(from, i);
                 spaces();
                 if (!eat("=")) {
-                    throw error(CAT_SYNTAX, from, "属性 " + name + " に = がない");
+                    throw error(CAT_SYNTAX, from, "属性 " + name + " に = がありません");
                 }
                 spaces();
                 char quote = i < s.length() ? s.charAt(i++) : 0;
                 if (quote != '"' && quote != '\'') {
-                    throw error(CAT_SYNTAX, from, "属性 " + name + " の値が引用符で囲まれていない");
+                    throw error(CAT_SYNTAX, from, "属性 " + name + " の値が引用符で囲まれていません");
                 }
                 boolean expression = eat("<%=");
                 String end = (expression ? "%>" : "") + quote;
@@ -2262,14 +2293,14 @@ public final class JspAuditEstimator {
                     escaped = !escaped && s.charAt(e) == '\\';
                 }
                 if (e >= s.length()) {
-                    throw error(CAT_SYNTAX, from, "属性 " + name + " の値が閉じられていない");
+                    throw error(CAT_SYNTAX, from, "属性 " + name + " の値が閉じられていません");
                 }
                 i = e + end.length();
                 String v = unquote(s.substring(pos, e), page.elIgnored || expression);
                 String prefix = name.indexOf(':') > 0 ? name.substring(0, name.indexOf(':')) : null;
                 String uri = prefix == null ? "" : page.prefixes.get(prefix);
                 if (get(out, name) != null && !(repeatable && name.equals("import"))) {
-                    throw error(CAT_SYNTAX, from, "属性 " + name + " が 2 回書かれている");
+                    throw error(CAT_SYNTAX, from, "属性 " + name + " が 2 回書かれています");
                 }
                 out.add(new String[] {name, expression ? "<%=" + v + "%>" : v, uri});
                 gap = spaces();
@@ -2359,7 +2390,7 @@ public final class JspAuditEstimator {
                 return;
             }
             if (!eat(">")) {
-                throw error("<jsp:text> が閉じられていない");
+                throw error("<jsp:text> が閉じられていません");
             }
             int pos = i;
             StringBuilder b = new StringBuilder();
@@ -2386,7 +2417,7 @@ public final class JspAuditEstimator {
             }
             node(Kind.TEXT, pos, parent).text = b.toString();
             if (!endTag("jsp:text")) {
-                throw error("<jsp:text> が閉じられていない");
+                throw error("<jsp:text> が閉じられていません");
             }
         }
 
@@ -2398,7 +2429,7 @@ public final class JspAuditEstimator {
                 }
                 Kind kind = e.getValue();
                 if ((kind == Kind.INVOKE || kind == Kind.DO_BODY) && page.tagFile == null) {
-                    throw error("jsp:" + e.getKey() + " は、タグファイルの中でだけ使える");
+                    throw error("jsp:" + e.getKey() + " は、タグファイルの中でだけ使えます");
                 }
                 List<String[]> a = attributes(false);
                 Node n = node(kind, pos, parent);
@@ -2418,7 +2449,7 @@ public final class JspAuditEstimator {
                 return;
             }
             if (!eat(">")) {
-                throw error("<" + name + "> が閉じられていない");
+                throw error("<" + name + "> が閉じられていません");
             }
             if (endTag(name)) {
                 return;
@@ -2433,7 +2464,7 @@ public final class JspAuditEstimator {
                 spaces();
                 if (!eat("/>")) {
                     if (!eat(">")) {
-                        throw error("<jsp:body> が閉じられていない");
+                        throw error("<jsp:body> が閉じられていません");
                     }
                     body(b, "jsp:body", content);
                 }
@@ -2443,7 +2474,7 @@ public final class JspAuditEstimator {
             if (done) {
                 spaces();
                 if (!endTag(name)) {
-                    throw error("<" + name + "> の本体は、jsp:body の中に書く必要がある");
+                    throw error("<" + name + "> の本体は、jsp:body の中に書く必要があります");
                 }
                 return;
             }
@@ -2457,13 +2488,13 @@ public final class JspAuditEstimator {
             a.forEach(v -> n.attributes.put(v[0], v[1]));
             String name = n.attributes.get("name");
             if (name == null) {
-                throw error("jsp:attribute に name がない");
+                throw error("jsp:attribute に name がありません");
             }
             boolean trim = !"false".equals(n.attributes.get("trim"));
             spaces();
             if (!eat("/>")) {
                 if (!eat(">")) {
-                    throw error("<jsp:attribute> が閉じられていない");
+                    throw error("<jsp:attribute> が閉じられていません");
                 }
                 if (trim) {
                     spaces();
@@ -2494,7 +2525,7 @@ public final class JspAuditEstimator {
                 while (true) {
                     e = s.indexOf("</" + name, e);
                     if (e < 0) {
-                        throw error("<" + name + "> が閉じられていない");
+                        throw error("<" + name + "> が閉じられていません");
                     }
                     i = e;
                     if (endTag(name)) {
@@ -2509,15 +2540,15 @@ public final class JspAuditEstimator {
             scriptless += noScript ? 1 : 0;
             while (!endTag(name)) {
                 if (i >= s.length()) {
-                    throw error(CAT_SYNTAX, from, "<" + name + "> が閉じられていない");
+                    throw error(CAT_SYNTAX, from, "<" + name + "> が閉じられていません");
                 }
                 if (content.equalsIgnoreCase("empty")) {
-                    throw error(CAT_SYNTAX, from, "<" + name + "> には本体を書けない");
+                    throw error(CAT_SYNTAX, from, "<" + name + "> には本体を書けません");
                 } else if (content.equals("param")) {
                     spaces();
                     start = i;
                     if (!eat("<jsp:param")) {
-                        throw error("<" + name + "> の中には jsp:param だけを書ける");
+                        throw error("<" + name + "> の中には jsp:param だけを書けます");
                     }
                     param(n);
                 } else if (content.equals("plugin")) {
@@ -2528,7 +2559,7 @@ public final class JspAuditEstimator {
                     } else if (eat("<jsp:fallback")) {
                         optionalBody(node(Kind.GROUP, start, n), "jsp:fallback", "JSP");
                     } else if (!at("</")) {
-                        throw error("jsp:plugin の中に書けない要素がある");
+                        throw error("jsp:plugin の中に書けない要素があります");
                     }
                     spaces();
                 } else {
@@ -2567,7 +2598,7 @@ public final class JspAuditEstimator {
                 return false;
             }
             if (close) {
-                throw error("対応する開始タグがない: </" + name + ">");
+                throw error("対応する開始タグがありません: </" + name + ">");
             }
             i = k;
             int pos = start;
@@ -2576,7 +2607,7 @@ public final class JspAuditEstimator {
             n.prefix = name.substring(0, colon);
             n.tag = page.tool.taglibs.tag(l, name.substring(colon + 1), n);
             if (n.tag == null) {
-                throw error(CAT_TLD, pos, "タグライブラリー " + l.uri + " に、タグ " + name.substring(colon + 1) + " の定義がない");
+                throw error(CAT_TLD, pos, "タグライブラリー " + l.uri + " に、タグ " + name.substring(colon + 1) + " の定義がありません");
             }
             List<String[]> a = attributes(false);
             optionalBody(n, name, n.tag.bodyContent);
@@ -2636,7 +2667,7 @@ public final class JspAuditEstimator {
             } catch (SAXParseException e) {
                 throw new JspError(CAT_SYNTAX, source.path, e.getLineNumber(), "XML として正しくない: " + e.getMessage());
             } catch (Exception e) {
-                throw new JspError(CAT_SYNTAX, source.path, 1, "XML を解析できない: " + e);
+                throw new JspError(CAT_SYNTAX, source.path, 1, "XML を解析できません: " + e);
             }
         }
 
@@ -2713,7 +2744,7 @@ public final class JspAuditEstimator {
                     n.prefix = qname.indexOf(':') > 0 ? qname.substring(0, qname.indexOf(':')) : "";
                     n.tag = page.tool.taglibs.tag(l, local, n);
                     if (n.tag == null) {
-                        throw error(CAT_TLD, "タグライブラリー " + l.uri + " に、タグ " + local + " の定義がない");
+                        throw error(CAT_TLD, "タグライブラリー " + l.uri + " に、タグ " + local + " の定義がありません");
                     }
                     custom.put(n, attributes);
                     if (n.tag.bodyContent.equalsIgnoreCase("tagdependent")) {
@@ -2779,7 +2810,7 @@ public final class JspAuditEstimator {
             if ((n.kind == Kind.SCRIPTLET || n.kind == Kind.EXPRESSION || n.kind == Kind.DECLARATION)) {
                 for (Node p = current; p != null; p = p.parent) {
                     if (page.scriptingInvalid || p.tag != null && p.tag.bodyContent.equalsIgnoreCase("scriptless")) {
-                        throw error(CAT_SYNTAX, "この場所にはスクリプト要素を書けない: <" + qname + ">");
+                        throw error(CAT_SYNTAX, "この場所にはスクリプト要素を書けません: <" + qname + ">");
                     }
                 }
             }
@@ -2853,7 +2884,7 @@ public final class JspAuditEstimator {
                     }
                     int end = El.end(t, i + 2);
                     if (end < 0) {
-                        throw error(CAT_SYNTAX, "EL 式 " + c + "{ が閉じられていない");
+                        throw error(CAT_SYNTAX, "EL 式 " + c + "{ が閉じられていません");
                     }
                     Parser.expression(page, new Node(Kind.EL, source.path, count, current), c, t.substring(i + 2, end));
                     for (; i < end; i++) {
@@ -3013,11 +3044,11 @@ public final class JspAuditEstimator {
                 if (f[0] != null) {
                     Library l = page.library(f[0]);
                     if (l == null) {
-                        throw new JspError(CAT_TLD, at, "EL の関数の接頭辞 " + f[0] + " に、taglib の宣言がない");
+                        throw new JspError(CAT_TLD, at, "EL の関数の接頭辞 " + f[0] + " に、taglib の宣言がありません");
                     }
                     x = l.functions.get(f[1]);
                     if (x == null) {
-                        throw new JspError(CAT_TLD, at, "EL の関数 " + f[0] + ":" + f[1] + " が、" + l.uri + " に定義されていない");
+                        throw new JspError(CAT_TLD, at, "EL の関数 " + f[0] + ":" + f[1] + " が、" + l.uri + " に定義されていません");
                     }
                 }
                 resolved.add(x);
@@ -3387,7 +3418,7 @@ public final class JspAuditEstimator {
         // ---- ページ全体 ----
 
         private void head(String kind, String parents) {
-            out.ln("/*").ln(" * 憶測モードで組み立てた Java（Jastow が書き出すものと同じ形。実際のコンパイルに使われるものではない）").ln(" */");
+            out.ln("/*").ln(" * 憶測モードで組み立てた Java（Jastow が書き出すものと同じ形。実際のコンパイルに使われるものではありません）").ln(" */");
             out.ln("package " + unit.packageName + ";").ln("");
             for (String i : page.imports) {
                 out.ln("import " + i + ";");
@@ -3763,7 +3794,7 @@ public final class JspAuditEstimator {
             try {
                 return Class.forName(name, false, page.tool.loader);
             } catch (ClassNotFoundException | LinkageError e) {
-                throw new JspError(CAT_DEPENDENCY, at, "クラス " + name + " を読み込めない: " + e);
+                throw new JspError(CAT_DEPENDENCY, at, "クラス " + name + " を読み込めません: " + e);
             }
         }
 
@@ -3772,7 +3803,7 @@ public final class JspAuditEstimator {
             String property = n.attributes.get("property");
             if (!page.beans.containsKey(name)) {
                 if (!page.variables.contains(name)) {
-                    throw new JspError(CAT_SYNTAX, n, "jsp:getProperty の対象 " + name + " が、先に jsp:useBean などで作られていない");
+                    throw new JspError(CAT_SYNTAX, n, "jsp:getProperty の対象 " + name + " が、先に jsp:useBean などで作られていません");
                 }
                 out.ln("out.write(" + LIB + ".toString(" + LIB + ".handleGetProperty(_jspx_page_context.findAttribute(\"" + name + "\"), \"" + property + "\")));");
                 return;
@@ -3784,10 +3815,10 @@ public final class JspAuditEstimator {
                     method = d.getName().equals(property) && d.getReadMethod() != null ? d.getReadMethod().getName() : method;
                 }
             } catch (IntrospectionException | LinkageError e) {
-                throw new JspError(CAT_DEPENDENCY, n, "クラス " + bean.getName() + " を調べられない: " + e);
+                throw new JspError(CAT_DEPENDENCY, n, "クラス " + bean.getName() + " を調べられません: " + e);
             }
             if (method == null) {
-                throw new JspError(CAT_SEMANTIC, n, "クラス " + bean.getName() + " に、読み取れるプロパティ " + property + " がない");
+                throw new JspError(CAT_SEMANTIC, n, "クラス " + bean.getName() + " に、読み取れるプロパティ " + property + " がありません");
             }
             out.ln("out.write(" + LIB + ".toString((((" + bean.getCanonicalName() + ")_jspx_page_context.findAttribute(\"" + name + "\"))." + method + "())));");
         }
@@ -4170,7 +4201,7 @@ public final class JspAuditEstimator {
             Attr a = v.attr;
             String type = v.dynamic ? "java.lang.Object" : a.type;
             if ("?".equals(type)) {
-                throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> のクラス " + n.tag.handler + " に、属性 " + v.local + " の setter がない");
+                throw new JspError(CAT_TLD, n, "タグ <" + n.name + "> のクラス " + n.tag.handler + " に、属性 " + v.local + " の setter がありません");
             }
             if (v.kind == Value.EXPRESSION) {
                 return v.text;
@@ -4433,18 +4464,23 @@ public final class JspAuditEstimator {
             List<String> args = List.of("-source", version(u.options.source), "-target", version(u.options.target), "-g", "-proc:none", "-nowarn", "-Xlint:none", "-Xmaxerrs", "20",
                 "-XDstringConcat=inline");
 
-            // 型の間違いを見落とさないよう、元のソースのまま調べてから、読まれない変数を取り除く
             DiagnosticCollector<JavaFileObject> found = new DiagnosticCollector<>();
             JavacTask task = (JavacTask) COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, source)));
             Iterable<? extends CompilationUnitTree> parsed = task.parse();
-            if (report(u, java, out, found, true)) {
+            // 取り除いた後のソースも行の位置は同じなので、診断の行からメソッドを探すときは、最初に読んだ構文木を使う
+            Where where = new Where(parsed, Trees.instance(task).getSourcePositions());
+            if (report(u, java, out, found, where, true)) {
                 return;
             }
-            task.analyze();
-            if (report(u, java, out, found, false)) {
-                return;
+            boolean[] own = {false};
+            String text = Unused.remove(parsed, Trees.instance(task).getSourcePositions(), source, false, own);
+            if (own[0]) {
+                // JSP に書かれた変数を取り除くときは、その中の型の間違いを見落とさないよう、元のソースのままでも調べる
+                task.analyze();
+                if (report(u, java, out, found, where, false)) {
+                    return;
+                }
             }
-            String text = Unused.remove(parsed, Trees.instance(task).getSourcePositions(), source, false);
             boolean ok = true;
             if (text.equals(source)) {
                 task.generate();
@@ -4452,7 +4488,7 @@ public final class JspAuditEstimator {
                 found = new DiagnosticCollector<>();
                 ok = COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, text))).call();
                 if (!ok && !limit(found)) {
-                    // 取り除いた後の形が通らないときは、元のソースのままにする
+                    // 取り除いた後の形が通らないときは、元のソースのままにする。JSP の記述に誤りがあるときの診断も、ここで元のソースから得る
                     found = new DiagnosticCollector<>();
                     ok = COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, source))).call();
                 }
@@ -4460,13 +4496,13 @@ public final class JspAuditEstimator {
             if (limit(found)) {
                 // javac の並べ方のままだと上限を超えた。文字列の出力を短い目印に替えて通し、Reshape で元の長さに戻す
                 task = (JavacTask) COMPILER.getTask(null, files, new DiagnosticCollector<>(), args, null, List.of(new Text(java, source)));
-                text = Unused.remove(task.parse(), Trees.instance(task).getSourcePositions(), source, true);
+                text = Unused.remove(task.parse(), Trees.instance(task).getSourcePositions(), source, true, new boolean[1]);
                 if (COMPILER.getTask(null, files, new DiagnosticCollector<>(), args, null, List.of(new Text(java, text))).call()) {
                     return;
                 }
             }
-            if (!report(u, java, out, found, false) && !ok) {
-                throw new IOException("javac が理由を示さずに失敗した");
+            if (!report(u, java, out, found, where, false) && !ok) {
+                throw new IOException("javac が理由を示さずに失敗しました");
             }
         }
 
@@ -4494,8 +4530,62 @@ public final class JspAuditEstimator {
             }
         }
 
-        private static boolean report(Unit u, File java, Out out, DiagnosticCollector<JavaFileObject> found, boolean parsing) {
+        /** Java ソースの行から、その行を含むメソッドを探す。javac の「code too large for try statement」などは、メソッド名を示さない。 */
+        private static final class Where extends TreeScanner<Void, Void> {
+            private final Iterable<? extends CompilationUnitTree> units;
+            private final SourcePositions positions;
+            private CompilationUnitTree unit;
+            private long line;
+            private String[] result;
+
+            Where(Iterable<? extends CompilationUnitTree> units, SourcePositions positions) {
+                this.units = units;
+                this.positions = positions;
+            }
+
+            /** [メソッド名, 引数の型]。フィールドの初期化などは &lt;clinit&gt; か &lt;init&gt;。見つからなければ null。 */
+            String[] find(long at) {
+                line = at;
+                result = null;
+                for (CompilationUnitTree u : units) {
+                    unit = u;
+                    scan(u, null);
+                }
+                return result;
+            }
+
+            private boolean covers(Tree t) {
+                return unit.getLineMap().getLineNumber(positions.getStartPosition(unit, t)) <= line && line <= unit.getLineMap().getLineNumber(positions.getEndPosition(unit, t));
+            }
+
+            @Override
+            public Void visitClass(ClassTree c, Void p) {
+                for (Tree m : c.getMembers()) {
+                    if (!(m instanceof MethodTree) && !(m instanceof ClassTree) && covers(m)) {
+                        boolean fixed = m instanceof BlockTree b ? b.isStatic() : m instanceof VariableTree v && v.getModifiers().getFlags().contains(javax.lang.model.element.Modifier.STATIC);
+                        result = new String[] {fixed ? "<clinit>" : "<init>", ""};
+                    }
+                }
+                return super.visitClass(c, p);
+            }
+
+            @Override
+            public Void visitMethod(MethodTree m, Void p) {
+                if (!covers(m)) {
+                    return null;
+                }
+                List<String> types = new ArrayList<>();
+                for (VariableTree v : m.getParameters()) {
+                    types.add(v.getType().toString().replaceAll("[\\w.]+\\.(\\w+)", "$1"));
+                }
+                result = new String[] {m.getName().toString(), String.join(", ", types)};
+                return super.visitMethod(m, p);
+            }
+        }
+
+        private static boolean report(Unit u, File java, Out out, DiagnosticCollector<JavaFileObject> found, Where where, boolean parsing) {
             boolean error = false;
+            Set<String> tooLong = new HashSet<>();
             for (Diagnostic<? extends JavaFileObject> d : found.getDiagnostics()) {
                 if (d.getKind() != Diagnostic.Kind.ERROR) {
                     continue;
@@ -4505,18 +4595,23 @@ public final class JspAuditEstimator {
                 String english = d.getMessage(Locale.ENGLISH);
                 String id = "javac:" + code;
                 String category = parsing ? CAT_SYNTAX : CAT_SEMANTIC;
+                String message = d.getMessage(null);
                 List<String> args = new ArrayList<>();
                 if (code.startsWith("limit.")) {
                     category = CAT_STRUCTURE;
                     if (code.startsWith("limit.code")) {
                         category = CAT_TOO_LONG;
-                        boolean init = english.contains("<clinit>") || english.contains("static initializer");
-                        id = init ? "BytecodeExceeds64KLimitForClinit" : "BytecodeExceeds64KLimit";
-                        Matcher m = Pattern.compile("([\\w$<>]+)\\(([^)]*)\\)").matcher(english);
-                        if (!init && m.find()) {
-                            args.add(m.group(1));
-                            args.add(m.group(2).replaceAll("[\\w.]+\\.(\\w+)", "$1").replace(",", ", "));
+                        String[] m = where.find(d.getLineNumber());
+                        // 1 つのメソッドが長すぎるだけで、中にある try の数だけ同じ診断が出る。メソッドごとに 1 件にする
+                        if (!tooLong.add(m == null ? "" : m[0] + "(" + m[1] + ")")) {
+                            continue;
                         }
+                        boolean init = m != null && m[0].equals("<clinit>");
+                        id = init ? "BytecodeExceeds64KLimitForClinit" : "BytecodeExceeds64KLimit";
+                        if (m != null && !init) {
+                            args.addAll(List.of(m));
+                        }
+                        message = (init ? "static の初期化" : m == null ? "メソッド" : "メソッド " + m[0] + "(" + m[1] + ")") + " が上限の 65,535 バイトを超えます（javac: " + message + "）";
                     } else if (code.startsWith("limit.string")) {
                         category = CAT_STRING;
                         id = "StringConstantIsExceedingUtf8Limit";
@@ -4530,7 +4625,7 @@ public final class JspAuditEstimator {
                 }
                 int line = (int) d.getLineNumber();
                 Object[] at = out.find(line);
-                u.diags.add(map("src", "javac", "name", id, "msg", d.getMessage(null), "args", args, "category", category, "java", java.getPath(), "javaLine", line,
+                u.diags.add(map("src", "javac", "name", id, "msg", message, "args", args, "category", category, "java", java.getPath(), "javaLine", line,
                     "jsp", at == null ? null : at[0], "jspLine", at == null ? null : at[1]));
             }
             return error;
@@ -4543,10 +4638,23 @@ public final class JspAuditEstimator {
      * そのまま文にできない右辺（型変換など）は Mark.pop(…) で囲み、Reshape で「捨てる命令」に替える。
      */
     static final class Unused extends TreeScanner<Void, Void> {
+        /** Generator が書く宣言と代入のうち、読まれないことが多いもの。型は必ず合うので、取り除く前の確認は要らない。 */
+        private static final Set<String> GENERATED = Set.of("jakarta.servlet.http.HttpSession session = null;", "session = pageContext.getSession();",
+            "final jakarta.servlet.ServletContext application;", "application = pageContext.getServletContext();", "final jakarta.servlet.ServletConfig config;",
+            "config = pageContext.getServletConfig();", "final java.lang.Object page = this;", "jakarta.servlet.jsp.PageContext pageContext = _jspx_page_context;",
+            "jakarta.servlet.jsp.JspWriter out = _jspx_page_context.getOut();", "jakarta.servlet.http.HttpSession session = _jspx_page_context.getSession();",
+            "jakarta.servlet.ServletContext application = _jspx_page_context.getServletContext();",
+            "jakarta.servlet.http.HttpServletRequest request = (jakarta.servlet.http.HttpServletRequest)_jspx_page_context.getRequest();",
+            "jakarta.servlet.http.HttpServletResponse response = (jakarta.servlet.http.HttpServletResponse)_jspx_page_context.getResponse();",
+            "jakarta.servlet.http.HttpServletRequest request = (jakarta.servlet.http.HttpServletRequest) _jspx_page_context.getRequest();",
+            "jakarta.servlet.http.HttpServletResponse response = (jakarta.servlet.http.HttpServletResponse) _jspx_page_context.getResponse();");
+
         private final CompilationUnitTree unit;
         private final SourcePositions positions;
         private final String text;
         private final boolean shrink;
+        /** 取り除いたものに、JSP に書かれた宣言や代入が含まれるか。 */
+        private boolean own;
         /** [開始位置, 終了位置, 置き換える文字列]。 */
         private final List<Object[]> edits = new ArrayList<>();
 
@@ -4557,11 +4665,13 @@ public final class JspAuditEstimator {
             this.text = text;
         }
 
-        static String remove(Iterable<? extends CompilationUnitTree> parsed, SourcePositions positions, String text, boolean shrink) {
+        /** own[0] には、JSP に書かれた宣言や代入を取り除いたかを返す。 */
+        static String remove(Iterable<? extends CompilationUnitTree> parsed, SourcePositions positions, String text, boolean shrink, boolean[] own) {
             StringBuilder b = new StringBuilder(text);
             for (CompilationUnitTree t : parsed) {
                 Unused u = new Unused(t, positions, text, shrink);
                 u.scan(t, null);
+                own[0] |= u.own;
                 u.edits.sort((x, y) -> (Integer) y[0] - (Integer) x[0]);
                 for (Object[] e : u.edits) {
                     int from = (Integer) e[0];
@@ -4638,6 +4748,7 @@ public final class JspAuditEstimator {
         private void cut(Tree statement, ExpressionTree right) {
             int from = position(statement, true);
             int to = position(statement, false);
+            own |= !GENERATED.contains(text.substring(from, to));
             if (right == null || right instanceof LiteralTree || right instanceof IdentifierTree || right instanceof MemberSelectTree) {
                 edits.add(new Object[] {from, to, ""});
                 return;
@@ -5050,6 +5161,18 @@ public final class JspAuditEstimator {
         }
 
         private void catches() {
+            // catch の数だけ全命令を調べ直さないよう、変数ごとの読出しの位置と有効範囲を先に 1 回だけ集める
+            Map<Integer, java.util.TreeSet<Integer>> loads = new HashMap<>();
+            for (Insn n : code) {
+                int local = n.local(false);
+                if (local >= 0) {
+                    loads.computeIfAbsent(local, k -> new java.util.TreeSet<>()).add(n.pc);
+                }
+            }
+            Map<Long, Integer> ends = new HashMap<>();
+            for (int[] v : variables) {
+                ends.putIfAbsent((long) v[4] << 32 | v[0], v[1]);
+            }
             for (Object[] h : handlers) {
                 Insn n = (Insn) h[2];
                 int local = n.local(true);
@@ -5057,8 +5180,9 @@ public final class JspAuditEstimator {
                     continue;
                 }
                 int from = n.pc + n.raw.length;
-                int to = variables.stream().filter(v -> v[4] == local && v[0] == from).mapToInt(v -> v[1]).findFirst().orElse(from);
-                if (code.stream().noneMatch(x -> x.pc >= from && x.pc < to && x.local(false) == local)) {
+                int to = ends.getOrDefault((long) local << 32 | from, from);
+                Integer load = loads.containsKey(local) ? loads.get(local).ceiling(from) : null;
+                if (load == null || load >= to) {
                     n.op = 87;
                     n.raw = new byte[] {87};
                 }
@@ -5353,6 +5477,8 @@ public final class JspAuditEstimator {
         private final Pool pool;
         private final Map<Integer, byte[]> codes = new HashMap<>();
         private final List<Object[]> tooLong;
+        /** LineNumberTable という名前の定数の番号。なければ 0。 */
+        private final int lineTable;
         private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         private final DataOutputStream out = new DataOutputStream(bytes);
         private int i;
@@ -5361,6 +5487,11 @@ public final class JspAuditEstimator {
             this.b = b;
             this.tooLong = tooLong;
             pool = new Pool(b);
+            int line = 0;
+            for (int k = 1; k < pool.size() && line == 0; k++) {
+                line = pool.at(k) != 0 && pool.text(k).equals("LineNumberTable") ? k : 0;
+            }
+            lineTable = line;
         }
 
         /** tooLong には、上限を超えたメソッドの [名前, 引数の型, 大きさ] を足す。 */
@@ -5467,11 +5598,7 @@ public final class JspAuditEstimator {
             }
             if (code != 0) {
                 pool.use("Code");
-                int line = 0;
-                for (int k = 1; k < pool.size() && line == 0; k++) {
-                    line = pool.at(k) != 0 && pool.text(k).equals("LineNumberTable") ? k : 0;
-                }
-                byte[] shaped = Reshape.code(Arrays.copyOfRange(b, code + 6, code + 6 + u4(code + 2)), line, pool);
+                byte[] shaped = Reshape.code(Arrays.copyOfRange(b, code + 6, code + 6 + u4(code + 2)), lineTable, pool);
                 codes.put(code + 2, shaped);
                 int size = java.nio.ByteBuffer.wrap(shaped).getInt(4);
                 if (size > 65535) {
@@ -5667,7 +5794,7 @@ public final class JspAuditEstimator {
             try {
                 build(new HashMap<>(Map.of(t.handler, b.append(" }").toString())), into, tool.classPath);
             } catch (IOException e) {
-                throw new JspError(CAT_DEPENDENCY, null, "タグファイル " + t.file.path + " の属性の型を読み込めない: " + e.getMessage());
+                throw new JspError(CAT_DEPENDENCY, null, "タグファイル " + t.file.path + " の属性の型を読み込めません: " + e.getMessage());
             }
         }
     }

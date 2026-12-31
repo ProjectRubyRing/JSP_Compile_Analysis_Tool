@@ -101,7 +101,8 @@ function New-JspAuditRequest {
 function Find-JspAuditJava {
     <#
     .SYNOPSIS
-        Java の候補を探す。起動はせず release ファイルの版だけを見る。Java 21 を優先し、次に見つけた順。
+        Java の候補を探す。起動はせず、release ファイルの版と javac の有無だけを見る。
+        どちらのモードも javac を使うので JDK を先に、その中では Java 21、次に見つけた順に並べる。
     #>
     $list = New-Object System.Collections.ArrayList
     $add = {
@@ -116,7 +117,7 @@ function Find-JspAuditJava {
             $m = [regex]::Match([IO.File]::ReadAllText($release), 'JAVA_VERSION="(\d+)(?:\.(\d+))?')
             if ($m.Success) { $major = [int]$m.Groups[1].Value; if ($major -eq 1) { $major = [int]$m.Groups[2].Value } }
         }
-        [void]$list.Add([pscustomobject]@{ Home = $h; Major = $major; Source = $Source; Order = $list.Count })
+        [void]$list.Add([pscustomobject]@{ Home = $h; Major = $major; Source = $Source; Order = $list.Count; Compiler = Test-Path -LiteralPath (Join-Path $h 'bin\javac.exe') -PathType Leaf })
     }
     & $add $env:JAVA_HOME '環境変数 JAVA_HOME'
     foreach ($key in 'HKLM:\SOFTWARE\JavaSoft\JDK', 'HKLM:\SOFTWARE\Eclipse Adoptium\JDK', 'HKLM:\SOFTWARE\RedHat\JDK', 'HKLM:\SOFTWARE\Microsoft\JDK') {
@@ -134,7 +135,7 @@ function Find-JspAuditJava {
     }
     $cmd = Get-Command java.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd) { & $add (Split-Path -Parent (Split-Path -Parent $cmd.Source)) 'PATH' }
-    $list | Where-Object { $_.Major -ge 17 -or $_.Major -eq 0 } | Sort-Object @{ Expression = { if ($_.Major -eq 21) { 0 } else { 1 } } }, Order
+    $list | Where-Object { $_.Major -ge 17 -or $_.Major -eq 0 } | Sort-Object @{ Expression = { if ($_.Compiler) { 0 } else { 1 } } }, @{ Expression = { if ($_.Major -eq 21) { 0 } else { 1 } } }, Order
 }
 
 function Get-JspAuditMachine {
@@ -178,12 +179,12 @@ function New-JspAuditPlan {
 
     # --- しきい値・WAR・出力先 ---
     $bad = [JspAudit.Thresholds]::Validate($Request.Notice, $Request.Warning, $Request.Danger)
-    if ($bad) { & $check 'しきい値' '不可' $bad '値を直す'; $fatal = $true }
+    if ($bad) { & $check 'しきい値' '不可' $bad '値を直してください'; $fatal = $true }
     else { $o.Thresholds = New-Object JspAudit.Thresholds($Request.Notice, $Request.Warning, $Request.Danger) }
 
-    if (-not $Request.War) { & $check 'WAR' '不可' '指定されていない' 'WAR ファイルを選択する'; $fatal = $true }
-    elseif (-not (Test-Path -LiteralPath $Request.War -PathType Leaf)) { & $check 'WAR' '不可' "見つからない: $($Request.War)" 'パスを確認する'; $fatal = $true }
-    else { $f = Get-Item -LiteralPath $Request.War; & $check 'WAR' 'OK' ('{0}（{1:N0} bytes、{2:yyyy-MM-dd HH:mm:ss}）' -f $f.FullName, $f.Length, $f.LastWriteTime) '' }
+    if (-not $Request.War) { & $check 'WAR' '不可' '指定されていません' 'WAR ファイルを選択してください'; $fatal = $true }
+    elseif (-not (Test-Path -LiteralPath $Request.War -PathType Leaf)) { & $check 'WAR' '不可' "見つかりません: $($Request.War)" 'パスを確認してください'; $fatal = $true }
+    else { $f = Get-Item -LiteralPath $Request.War; & $check 'WAR' 'OK' ('{0}（{1:N0} バイト、{2:yyyy-MM-dd HH:mm:ss}）' -f $f.FullName, $f.Length, $f.LastWriteTime) '' }
 
     foreach ($p in @(@('出力先', $Request.OutDir), @('作業フォルダー', $Request.WorkDir))) {
         try {
@@ -195,9 +196,9 @@ function New-JspAuditPlan {
             $need = 300MB
             if ($p[0] -eq '作業フォルダー' -and (Test-Path -LiteralPath $Request.War -PathType Leaf)) { $need += 10 * (Get-Item -LiteralPath $Request.War).Length }
             if ($p[0] -eq '作業フォルダー' -and $Request.Mode -eq 'Zip') { $need += 700MB }
-            if ($free -lt $need) { & $check $p[0] '注意' ('{0}（空き {1:N0} MB。目安 {2:N0} MB）' -f $p[1], ($free / 1MB), ($need / 1MB)) '空き容量を増やすか、別のドライブを指定する' }
+            if ($free -lt $need) { & $check $p[0] '注意' ('{0}（空き {1:N0} MB。目安 {2:N0} MB）' -f $p[1], ($free / 1MB), ($need / 1MB)) '空き容量を増やすか、別のドライブを指定してください' }
             else { & $check $p[0] 'OK' ('{0}（空き {1:N0} MB）' -f $p[1], ($free / 1MB)) '' }
-        } catch { & $check $p[0] '不可' "書き込めない: $($p[1])（$($_.Exception.GetBaseException().Message)）" '書き込める場所を指定する'; $fatal = $true }
+        } catch { & $check $p[0] '不可' "書き込めません: $($p[1])（$($_.Exception.GetBaseException().Message)）" '書き込める場所を指定してください'; $fatal = $true }
     }
 
     # --- Java ---
@@ -211,11 +212,11 @@ function New-JspAuditPlan {
     }
     $hasJava = $null -ne $java -and $java.Usable
     if ($hasJava) {
-        $note = if ($java.Major -eq 21) { '' } else { '推奨は Java 21（EAP 8.1 の主な想定）。実環境と同じ版の指定を勧める' }
+        $note = if ($java.Major -eq 21) { '' } else { '推奨は Java 21 です（EAP 8.1 の標準）。実環境と同じ版を指定してください' }
         & $check 'Java' $(if ($java.Major -eq 21) { 'OK' } else { '注意' }) ("$($java.Describe())［$($java.Source)］") $note
     } else {
-        $text = if ($null -ne $java) { $java.Describe() } else { 'Java 17 以上が見つからない' }
-        & $check 'Java' '注意' $text 'コンパイルするには JDK 21 のフォルダーを指定する。無くても、棚卸しと既存 class の読取りはできる'
+        $text = if ($null -ne $java) { $java.Describe() } else { 'Java 17 以上が見つかりません' }
+        & $check 'Java' '注意' $text 'コンパイルするには、JDK 21 のフォルダーを指定してください。なくても、ファイル一覧の作成と既存 class の読み取りはできます'
     }
 
     # --- 測定方式の決定 ---
@@ -224,14 +225,14 @@ function New-JspAuditPlan {
     if ($mode -eq 'Zip') {
         [void]$reasons.Add('zip モードでは、指定した ZIP 内の Jastow と ECJ で JSP をコンパイルし、メソッド長を実測します。')
         if (-not $hasZip) {
-            & $check '測定方式' '不可' 'EAP の zip が指定されていない' "$($Request.OldVersion) の本体 ZIP または $($Request.NewVersion) の Maven リポジトリ ZIP を指定する"
+            & $check '測定方式' '不可' 'EAP の ZIP が指定されていません' "$($Request.OldVersion) の本体 ZIP または $($Request.NewVersion) の Maven リポジトリ ZIP を指定してください"
             $fatal = $true
         }
     } elseif ($mode -eq 'Estimate') {
         [void]$reasons.Add('憶測モードでは、JDK の javac を使って EAP 8.1.0 と 8.1.9 のメソッド長を推定します。')
-        if ($hasZip) { & $check 'EAP の ZIP' '情報' '憶測モードでは指定した ZIP を使いません。' '実測するには zip モードを選ぶ' }
+        if ($hasZip) { & $check 'EAP の ZIP' '情報' '憶測モードでは指定した ZIP を使いません。' '実測するには zip モードを選んでください' }
         if ($Request.OldVersion -ne '8.1.0' -or $Request.NewVersion -ne '8.1.9') {
-            & $check '対象バージョン' '不可' '憶測モードで推定できるのは EAP 8.1.0 と 8.1.9 です。' '対象バージョンを既定値に戻す'
+            & $check '対象バージョン' '不可' '憶測モードで推定できるのは EAP 8.1.0 と 8.1.9 です。' '対象バージョンを既定値に戻してください'
             $fatal = $true
         }
     } else { throw '測定方式には Zip または Estimate を指定してください。' }
@@ -276,13 +277,13 @@ function New-JspAuditPlan {
         $error1 = $null
         if (-not $i.Usable) {
             $error1 = $i.Errors -join '／'
-            $fix = if ($p.Id -eq 'old') { "本体の ZIP（jboss-eap-$($p.Version).zip）を指定する" } else { "jboss-eap-$($p.Version)-maven-repository.zip を指定し、必要に応じて installation-manager の ZIP を追加する" }
+            $fix = if ($p.Id -eq 'old') { "本体の ZIP（jboss-eap-$($p.Version).zip）を指定してください" } else { "jboss-eap-$($p.Version)-maven-repository.zip を指定し、必要に応じて installation-manager の ZIP を追加してください" }
         } elseif ($p.Id -eq 'new' -and $lanes[0].Eap -and $lanes[0].Eap.Usable -and $lanes[0].Eap.Home -eq $i.Home -and $lanes[0].Status -ne '失敗') {
             $error1 = '旧版と新版に同じ ZIP が指定されています。'
-            $fix = '比較する版ごとに異なる ZIP を指定する'
+            $fix = '版ごとに違う ZIP を指定してください'
         } elseif ($i.Version -and -not [JspAudit.EapInfo]::SameUpdate($i.Version, $p.Version) -and -not $Request.AllowVersionMismatch) {
-            $error1 = "この欄は $($p.Version) 用だが、検出した版は $($i.Version)"
-            $fix = '正しい版の ZIP を指定する。意図した指定なら「版の不一致を許可」を選ぶ'
+            $error1 = "この欄は $($p.Version) 用ですが、検出した版は $($i.Version) です"
+            $fix = '正しい版の ZIP を指定してください。意図した指定なら「版の不一致を許可」を選んでください'
         }
         if ($error1) { $l.Status = '失敗'; $l.StatusReason = $error1; & $check $item '不可' "$names（$error1）" $fix; continue }
         $l.BootJar = $i.BootJar
@@ -302,8 +303,8 @@ function New-JspAuditPlan {
     foreach ($p in $products) {
         try {
             $settings[$p.Id] = [JspAudit.JspSettings]::Load($p.Config, $(if ($p.Container) { $p.Container } else { $wanted }))
-            if ($wanted -and $p.Container -and $p.Container -ne $wanted) { $settings[$p.Id].Notes.Add("WAR の jboss-web.xml は servlet-container `"$wanted`" を指定しているが、利用者の指定 `"$($p.Container)`" の設定を使う") }
-            elseif ($wanted -and -not $p.Config) { $settings[$p.Id].Notes.Add("WAR の jboss-web.xml は servlet-container `"$wanted`" を指定している。その JSP 設定を反映するには、設定ファイルを指定する") }
+            if ($wanted -and $p.Container -and $p.Container -ne $wanted) { $settings[$p.Id].Notes.Add("WAR の jboss-web.xml は servlet-container `"$wanted`" を指定していますが、利用者が指定した `"$($p.Container)`" の設定を使います") }
+            elseif ($wanted -and -not $p.Config) { $settings[$p.Id].Notes.Add("WAR の jboss-web.xml は servlet-container `"$wanted`" を指定しています。その JSP 設定を反映するには、設定ファイルを指定してください") }
             if ($p.Config) {
                 $s = $settings[$p.Id]
                 $names = @($s.Values.Keys)
@@ -311,7 +312,7 @@ function New-JspAuditPlan {
                 & $check "設定（$($p.Version) 欄）" $(if ($s.Notes.Count) { '注意' } else { 'OK' }) ($t + $(if ($s.Notes.Count) { '。' + ($s.Notes -join '／') })) ''
             }
         } catch {
-            & $check "設定（$($p.Version) 欄）" '不可' "読み込めない: $($p.Config)（$($_.Exception.GetBaseException().Message)）" 'standalone.xml または jboss-cli の出力を指定する'
+            & $check "設定（$($p.Version) 欄）" '不可' "読み込めません: $($p.Config)（$($_.Exception.GetBaseException().Message)）" 'standalone.xml または jboss-cli の出力を指定してください'
             $settings[$p.Id] = [JspAudit.JspSettings]::Load($null, $null)
             $fatal = $true
         }
@@ -321,7 +322,7 @@ function New-JspAuditPlan {
         foreach ($j in @(Split-JspAuditList $Request.ExtraJars) + @(Split-JspAuditList $p.Jars)) {
             $files = if (Test-Path -LiteralPath $j -PathType Container) { @(Get-ChildItem -LiteralPath $j -Filter *.jar | ForEach-Object { $_.FullName }) } else { @($j) }
             foreach ($f in $files) {
-                if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { if ($l.Requested) { & $check '追加依存' '注意' "見つからない: $f" 'パスを確認する' }; continue }
+                if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { if ($l.Requested) { & $check '追加依存' '注意' "見つかりません: $f" 'パスを確認してください' }; continue }
                 if (-not $l.ExtraJars.Contains($f)) { $l.ExtraJars.Add($f) }
             }
         }
@@ -332,8 +333,8 @@ function New-JspAuditPlan {
     # --- 信頼と Java の有無 ---
     $compile = @($lanes | Where-Object { $_.Requested -and $_.Status -ne '失敗' })
     if ($compile.Count -and -not $hasJava) {
-        [void]$reasons.Add('Java がないため、コンパイルは行わない（棚卸しと既存 class の読取りだけ）')
-        foreach ($l in $compile) { $l.Requested = $false; $l.Status = '未実行'; $l.StatusReason = 'JDK がないため未実行。JDK 21 を指定するか、既存 class を取り込む' }
+        [void]$reasons.Add('Java がないため、コンパイルは行いません（ファイル一覧の作成と、既存 class の読み取りだけを行います）')
+        foreach ($l in $compile) { $l.Requested = $false; $l.Status = '未実行'; $l.StatusReason = 'JDK がないため実行していません。JDK 21 を指定するか、既存の class を取り込んでください' }
         $compile = @()
     }
     if (-not $fatal -and ($Request.TrustWar -or -not $SkipProbe)) {
@@ -345,9 +346,9 @@ function New-JspAuditPlan {
                     $l.EstimatorJar = $estimator
                 } else { $l.HelperDir = [JspAudit.HelperBuilder]::Engine($root, $Request.WorkDir, $java, $l.Eap) }
             } catch {
-                $why = "測定用の Java プログラムを作れない: $($_.Exception.GetBaseException().Message)"
+                $why = "測定用の Java プログラムを作れません: $($_.Exception.GetBaseException().Message)"
                 $l.Status = '失敗'; $l.StatusReason = $why
-                & $check "準備: $($l.Title)" '不可' $why 'JDK 17 以上（javac を含むもの）のフォルダーと作業フォルダーを確認する'
+                & $check "準備: $($l.Title)" '不可' $why 'JDK 17 以上（javac を含むもの）のフォルダーと、作業フォルダーを確認してください'
             }
         }
         $compile = @($compile | Where-Object { $_.Status -ne '失敗' })
@@ -355,8 +356,8 @@ function New-JspAuditPlan {
     if ($compile.Count) {
         $comparison = if ($Request.SkipSettingComparison) { '基準だけを測定します。' } else { '基準と 7 通りの設定で比較します。タグ検証クラスなどが版ごとに繰り返し実行されることがあります。' }
         & $check 'JSP 設定比較' 'OK' $comparison ''
-        if ($Request.TrustWar) { & $check 'WAR の信頼確認' 'OK' '利用者が信頼できる WAR と確認した' '' }
-        else { & $check 'WAR の信頼確認' '注意' 'コンパイル中に WAR 内のタグ検証クラスなどが動き得る。信頼の確認がなければ、棚卸しと既存 class の読取りだけを行う' '信頼できる WAR なら、確認欄を選択する（CLI は -TrustWar）' }
+        if ($Request.TrustWar) { & $check 'WAR の信頼確認' 'OK' '利用者が信頼できる WAR と確認しました' '' }
+        else { & $check 'WAR の信頼確認' '注意' 'コンパイル中に WAR 内のタグ検証クラスなどが動く可能性があります。信頼の確認がなければ、ファイル一覧の作成と既存 class の読み取りだけを行います' '信頼できる WAR なら、確認欄にチェックを入れてください（CLI は -TrustWar）' }
     }
 
     # --- エンジンの読込み確認 ---
@@ -369,12 +370,12 @@ function New-JspAuditPlan {
             if ($p.Ok) {
                 $defaults[$l.Id] = $p
                 if ($mode -eq 'Estimate') { & $check '推定プログラム' 'OK' 'JDK で推定プログラムと API 宣言をコンパイルし、起動を確認しました。' ''; continue }
-                & $check "エンジン: $($l.Title)" 'OK' ("読込み成功。Jastow {0} / ECJ {1} / Undertow {2}" -f [JspAudit.Json]::Str($p.Engine, 'jastowVersion'), [JspAudit.Json]::Str($p.Engine, 'ecjVersion'), [JspAudit.Json]::Str($p.Engine, 'undertowVersion')) ''
+                & $check "エンジン: $($l.Title)" 'OK' ("読み込めました。Jastow {0} / ECJ {1} / Undertow {2}" -f [JspAudit.Json]::Str($p.Engine, 'jastowVersion'), [JspAudit.Json]::Str($p.Engine, 'ecjVersion'), [JspAudit.Json]::Str($p.Engine, 'undertowVersion')) ''
             } else {
                 $why = "測定プログラムを起動できませんでした。$($p.Error)"
                 $failed = if ($mode -eq 'Estimate') { $compile } else { $l }
                 foreach ($f in $failed) { $f.Status = '失敗'; $f.StatusReason = $why }
-                & $check "準備: $($l.Title)" '不可' $why 'JDK、作業フォルダー、指定したファイルを確認する'
+                & $check "準備: $($l.Title)" '不可' $why 'JDK、作業フォルダー、指定したファイルを確認してください'
             }
         }
     }
@@ -394,13 +395,13 @@ function New-JspAuditPlan {
         if (-not $e[1] -and -not $e[3]) { continue }
         $missing = @($e[1..4] | Where-Object { $_ -and -not (Test-Path -LiteralPath $_) })
         $name = "既存生成物$(if ($e[5]) { "（$($e[5]) 欄）" })"
-        if ($missing.Count) { & $check $name '不可' ('見つからない: ' + ($missing -join ', ')) 'パスを確認する'; $fatal = $true; continue }
+        if ($missing.Count) { & $check $name '不可' ('見つかりません: ' + ($missing -join ', ')) 'パスを確認してください'; $fatal = $true; continue }
         $x = New-Object JspAudit.ExistingInput
         $x.Side = $e[0]; $x.Classes = $e[1]; $x.MapCsv = $e[2]; $x.Log = $e[3]; $x.Provenance = $e[4]; $x.Expected = $e[5]
         $o.Existing.Add($x)
-        $prov = if ($e[0] -eq 'any') { '由来不明として単体で測定する' } elseif ($e[4] -or ($e[1] -and (Test-Path -LiteralPath (Join-Path $e[1] 'provenance.txt')))) { '出所ファイルあり（WAR・版・世代は実行時に照合）' } else { '出所ファイルがないため、由来不明として単体で測定する' }
+        $prov = if ($e[0] -eq 'any') { '由来不明として単体で測定します' } elseif ($e[4] -or ($e[1] -and (Test-Path -LiteralPath (Join-Path $e[1] 'provenance.txt')))) { '出所ファイルあり（WAR・版・世代は実行時に照合します）' } else { '出所ファイルがないため、由来不明として単体で測定します' }
         & $check $name 'OK' ((@($e[1], $e[3]) | Where-Object { $_ }) -join ' / ') $prov
-        [void]$reasons.Add("$name を取り込む（$prov）")
+        [void]$reasons.Add("$name を取り込みます（$prov）")
     }
 
     $o.Lanes.AddRange([JspAudit.Lane[]]@($lanes))
@@ -418,25 +419,25 @@ function New-JspAuditPlan {
     $o.Compile = [bool]($run.Count -and $Request.TrustWar -and -not $fatal)
     $parts = New-Object System.Collections.ArrayList
     if ($o.Compile) { foreach ($l in $run) { [void]$parts.Add($l.Title) } }
-    if ($o.Existing.Count) { [void]$parts.Add('既存生成物の取込') }
-    if (-not $o.Compile) { [void]$parts.Insert(0, 'WAR の棚卸しと既存 class の読取り（コンパイルなし）') }
+    if ($o.Existing.Count) { [void]$parts.Add('既存生成物の取り込み') }
+    if (-not $o.Compile) { [void]$parts.Insert(0, 'WAR のファイル一覧の作成と、既存 class の読み取り（コンパイルなし）') }
     $o.ModeLabel = $parts -join ' ＋ '
     foreach ($r in $reasons) { $o.ModeReasons.Add($r) }
     $m = Get-JspAuditMachine
     foreach ($k in $m.Keys) { $o.AddEnvironment($k, $m[$k]) }
     if ($hasJava) { $o.AddEnvironment('Java（指定元）', "$($java.Describe())［$($java.Source)］") }
     $cleared = [JspAudit.JvmProcess]::ClearedNow()
-    if ($cleared.Count) { $o.AddEnvironment('子プロセスへ引き継がなかった環境変数', ($cleared -join ', ')) }
+    if ($cleared.Count) { $o.AddEnvironment('測定用の JVM に渡さなかった環境変数', ($cleared -join ', ')) }
     $o.AddEnvironment('JVM の起動条件', "ヒープ上限 $($o.HeapMb) MB、並列数 $($o.Threads)、1 ページの制限時間 $($o.UnitTimeoutSeconds) 秒、file.encoding=UTF-8")
     foreach ($l in $run) {
         if ($l.Kind -eq [JspAudit.Lane]::Product) {
-            $o.Unconfirmed.Add("$($l.Title): 実サーバーでの生成物との一致は、この実行では照合していない（照合するには、実サーバーの class を「既存生成物」に指定する）")
-            if (-not $settings[$l.Side].FromFile) { $o.Unconfirmed.Add("$($l.Title): 実環境の JSP 設定（standalone.xml など）を指定していないため、製品の既定設定を使用") }
+            $o.Unconfirmed.Add("$($l.Title): 実サーバーでの生成物との一致は、この実行では照合していません（照合するには、実サーバーの class を「既存生成物」に指定してください）")
+            if (-not $settings[$l.Side].FromFile) { $o.Unconfirmed.Add("$($l.Title): 実環境の JSP 設定（standalone.xml など）を指定していないため、製品の既定の設定を使いました") }
         } elseif ($l.Kind -eq [JspAudit.Lane]::Estimate) {
             $o.Unconfirmed.Add("$($l.Title) のメソッド長は推定値です。65,535 バイトに近い場合は、zip モードで実測して上限を超えるか確認してください。")
         }
     }
-    if ($run.Count) { $o.Unconfirmed.Add('グローバルモジュール、グローバルディレクトリ、デプロイメントオーバーレイ、EAR の構成は再現していない（必要なら追加依存で補う）') }
+    if ($run.Count) { $o.Unconfirmed.Add('グローバルモジュール、グローバルディレクトリ、デプロイメントオーバーレイ、EAR の構成は再現していません（必要なら「追加依存 JAR」で補ってください）') }
 
     [pscustomobject]@{
         Options = $o
@@ -446,7 +447,7 @@ function New-JspAuditPlan {
         CanRun  = -not $fatal
         NeedsTrust = [bool]($run.Count -and -not $Request.TrustWar)
         # 信頼を確認したときに採用する測定方式（確認前の画面表示に使う）
-        TrustedLabel = (@($run | ForEach-Object { $_.Title }) + @($(if ($o.Existing.Count) { '既存生成物の取込' }))) -join ' ＋ '
+        TrustedLabel = (@($run | ForEach-Object { $_.Title }) + @($(if ($o.Existing.Count) { '既存生成物の取り込み' }))) -join ' ＋ '
         Java    = $java
     }
 }

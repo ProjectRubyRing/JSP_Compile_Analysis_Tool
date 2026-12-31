@@ -53,7 +53,7 @@ $script:Xaml = @'
           <TextBlock x:Name="ModeNote" Style="{StaticResource Note}" Text="" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="540"/>
         </StackPanel>
         <CheckBox x:Name="Trust" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" AutomationProperties.Name="この WAR は信頼できる">
-          <TextBlock TextWrapping="Wrap" Text="この WAR は信頼できる（コンパイル中に、WAR 内のタグ検証クラスなどが動くことがある。確認しない場合は、棚卸しと既存 class の読取りだけを行う）"/>
+          <TextBlock TextWrapping="Wrap" Text="この WAR は信頼できる（コンパイル中に、WAR 内のタグ検証クラスなどが動くことがあります。チェックしない場合は、ファイル一覧の作成と既存 class の読み取りだけを行います）"/>
         </CheckBox>
       </Grid>
       <Border x:Name="RefBand" Grid.Row="1" Background="#404040" Margin="0,6,0,0" Padding="8,4" Visibility="Collapsed">
@@ -62,7 +62,7 @@ $script:Xaml = @'
       <TabControl x:Name="Tabs" Grid.Row="2" Margin="0,8,0,8" Background="White">
         <TabItem Header="環境チェック" x:Name="TabCheck">
           <DockPanel Margin="8">
-            <TextBlock x:Name="PlanText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,6" Text="WAR を選択して「環境チェック」を押すと、採用する測定方式とその根拠、不足しているものを表示する。"/>
+            <TextBlock x:Name="PlanText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,6" Text="WAR を選択して「環境チェック」を押すと、採用する測定方式とその根拠、不足しているものを表示します。"/>
             <DataGrid x:Name="Checks" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#D9D9D9"
                       AlternatingRowBackground="#F2F2F2" BorderBrush="#BFBFBF" CanUserSortColumns="False" RowHeaderWidth="0" AutomationProperties.Name="環境チェックの結果">
               <DataGrid.Columns>
@@ -164,18 +164,18 @@ function Show-JspAuditWindow {
     # --- 製品・既存生成物 ---
     foreach ($s in @(@('Old', $request.OldVersion, '旧版'), @('New', $request.NewVersion, '新版'))) {
         $p = & $newGroup $ui.ProductPanel "製品 $($s[1])（$($s[2])）" $true 'zip モードでは、少なくとも一方の版の ZIP を指定してください。設定ファイルと追加依存 JAR はどちらのモードでも使えます。'
-        if ($s[0] -eq 'Old') { & $newRow $p 'EAP 本体の zip' 'OldZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使う。jboss-eap-$($s[1]).zip" }
+        if ($s[0] -eq 'Old') { & $newRow $p 'EAP 本体の zip' 'OldZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使います。jboss-eap-$($s[1]).zip" }
         else {
-            & $newRow $p 'maven-repository の zip' 'NewZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使う。jboss-eap-$($s[1])-maven-repository.zip"
-            & $newRow $p 'installation-manager の zip' 'NewManagerZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使う。jboss-eap-$($s[1])-installation-manager.zip"
+            & $newRow $p 'maven-repository の zip' 'NewZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使います。jboss-eap-$($s[1])-maven-repository.zip"
+            & $newRow $p 'installation-manager の zip' 'NewManagerZip' 'file' 'zip|*.zip|すべて|*.*' "zip モードで使います。jboss-eap-$($s[1])-installation-manager.zip"
         }
         & $newRow $p '設定ファイル（任意）' "$($s[0])Config" 'file' '設定ファイル|*.xml;*.txt;*.json;*.dmr|すべて|*.*' '実環境の standalone.xml / domain.xml、または jboss-cli で setting=jsp を read-resource した出力'
-        & $newRow $p '対象の servlet-container（任意）' "$($s[0])Container" '' '' '設定ファイルに複数あるときの名前。空欄なら default-servlet-container を使う'
-        & $newRow $p '追加モジュールの置き場所（任意）' "$($s[0])Modules" 'folder' '' '標準の modules とは別の場所にあるモジュール。複数は「;」で区切る'
-        & $newRow $p 'この版だけの追加依存 JAR（任意）' "$($s[0])Jars" 'file' 'JAR|*.jar|すべて|*.*' 'JAR またはフォルダー。複数は「;」で区切る'
-        $q = & $newGroup $ui.ProductPanel "既存生成物 $($s[1])（EAP 本体がなくても取り込める）" $false '出所ファイル（対象 WAR の SHA-256・製品版・実行世代）で確認できたものだけを、この版の結果として比較に使う。確認できなければ単体で測定する。'
+        & $newRow $p '対象の servlet-container（任意）' "$($s[0])Container" '' '' '設定ファイルに複数あるときの名前。空欄なら default-servlet-container を使います'
+        & $newRow $p '追加モジュールの置き場所（任意）' "$($s[0])Modules" 'folder' '' '標準の modules とは別の場所にあるモジュール。複数は「;」で区切ります'
+        & $newRow $p 'この版だけの追加依存 JAR（任意）' "$($s[0])Jars" 'file' 'JAR|*.jar|すべて|*.*' 'JAR またはフォルダー。複数は「;」で区切ります'
+        $q = & $newGroup $ui.ProductPanel "既存生成物 $($s[1])（EAP 本体がなくても取り込めます）" $false '出所ファイル（対象 WAR の SHA-256・製品版・実行世代）で確認できたものだけを、この版の結果として比較に使う。確認できなければ単体で測定します。'
         & $newRow $q 'class のフォルダーまたは ZIP' "$($s[0])Classes" 'folder' '' 'standalone\tmp\（WAR 名）の下など'
-        & $newRow $q '出所ファイル' "$($s[0])Provenance" 'file' 'テキスト|*.txt|すべて|*.*' 'class のフォルダーに provenance.txt があれば自動で使う'
+        & $newRow $q '出所ファイル' "$($s[0])Provenance" 'file' 'テキスト|*.txt|すべて|*.*' 'class のフォルダーに provenance.txt があれば自動で使います'
         & $newRow $q '対応表 CSV（class,jsp）' "$($s[0])ClassMap" 'file' 'CSV|*.csv|すべて|*.*' ''
         & $newRow $q 'コンパイルログ（server.log など）' "$($s[0])Log" 'file' 'ログ|*.log;*.txt|すべて|*.*' ''
     }
@@ -186,9 +186,9 @@ function Show-JspAuditWindow {
 
     # --- 詳細設定 ---
     $p = & $newGroup $ui.DetailPanel 'Java と依存' $true ''
-    & $newRow $p 'JDK' 'Java' 'folder' '' '空欄なら JAVA_HOME やインストール先から探す（Java 21 を優先）'
-    & $newRow $p '共通の追加依存 JAR（任意）' 'ExtraJars' 'file' 'JAR|*.jar|すべて|*.*' 'すべての測定方式に加える。JAR またはフォルダー。複数は「;」で区切る'
-    $p = & $newGroup $ui.DetailPanel 'しきい値（65,535 bytes に対する %）' $true '0 < 注意 < 警告 < 危険 ≦ 100。JVM の上限 65,535 は変更できない。'
+    & $newRow $p 'JDK' 'Java' 'folder' '' '空欄なら JAVA_HOME やインストール先から探します（Java 21 を優先）'
+    & $newRow $p '共通の追加依存 JAR（任意）' 'ExtraJars' 'file' 'JAR|*.jar|すべて|*.*' 'すべての測定方式に加えます。JAR またはフォルダー。複数は「;」で区切ります'
+    $p = & $newGroup $ui.DetailPanel 'しきい値（65,535 バイトに対する %）' $true '0 < 注意 < 警告 < 危険 ≦ 100。JVM の上限 65,535 は変更できません。'
     & $newRow $p '注意' 'Notice'; & $newRow $p '警告' 'Warning'; & $newRow $p '危険' 'Danger'
     $p = & $newGroup $ui.DetailPanel '実行条件' $false ''
     & $newRow $p 'ヒープ上限（MB）' 'HeapMb'; & $newRow $p '並列数（0 は自動）' 'Threads'; & $newRow $p '1 ページの制限時間（秒）' 'TimeoutSeconds'
@@ -246,7 +246,7 @@ function Show-JspAuditWindow {
             $plan = New-JspAuditPlan (& $collect)
             $state.Plan = $plan
             $ui.Checks.ItemsSource = $plan.Checks
-            $label = if ($plan.NeedsTrust) { "$($plan.TrustedLabel)`n（開始時に WAR の信頼を確認する。確認しない場合は、棚卸しと既存 class の読取りだけを行う）" } else { $plan.Options.ModeLabel }
+            $label = if ($plan.NeedsTrust) { "$($plan.TrustedLabel)`n（開始時に WAR の信頼を確認します。チェックしない場合は、ファイル一覧の作成と既存 class の読み取りだけを行います）" } else { $plan.Options.ModeLabel }
             $ui.PlanText.Text = "採用する測定方式: $label`n" + (($plan.Reasons | ForEach-Object { "・$_" }) -join "`n")
             $ui.RefText.Text = $plan.Reference
             $ui.RefBand.Visibility = if ($plan.Reference) { 'Visible' } else { 'Collapsed' }
@@ -322,7 +322,7 @@ function Show-JspAuditWindow {
         if ($null -eq $plan) { $plan = & $runCheck }
         if ($null -eq $plan -or -not $plan.CanRun) { return }
         if ($plan.NeedsTrust) {
-            $a = [Windows.MessageBox]::Show($window, "この WAR は信頼できますか？`n`nコンパイル中に、WAR 内のタグ検証クラスなどが動くことがあります。別のプロセスで動かしますが、完全な隔離ではありません。`n`n［はい］信頼できるので、コンパイルして測定する`n［いいえ］コンパイルせず、棚卸しと既存 class の読取りだけを行う", 'WAR の信頼確認', 'YesNoCancel', 'Question', 'No')
+            $a = [Windows.MessageBox]::Show($window, "この WAR は信頼できますか？`n`nコンパイル中に、WAR 内のタグ検証クラスなどが動くことがあります。別のプロセスで動かしますが、完全な隔離ではありません。`n`n［はい］信頼できるので、コンパイルして測定する`n［いいえ］コンパイルせず、ファイル一覧の作成と既存 class の読み取りだけを行う", 'WAR の信頼確認', 'YesNoCancel', 'Question', 'No')
             if ($a -eq 'Cancel') { return }
             if ($a -eq 'Yes') {
                 $ui.Trust.IsChecked = $true
@@ -331,7 +331,7 @@ function Show-JspAuditWindow {
                 $plan.Options.ModeLabel = $plan.TrustedLabel
                 $plan.NeedsTrust = $false
                 foreach ($row in $plan.Checks) {
-                    if ($row.項目 -eq 'WAR の信頼確認') { $row.結果 = 'OK'; $row.内容 = '利用者が信頼できる WAR と確認した'; $row.対処 = '' }
+                    if ($row.項目 -eq 'WAR の信頼確認') { $row.結果 = 'OK'; $row.内容 = '利用者が信頼できる WAR と確認しました'; $row.対処 = '' }
                 }
                 $ui.Checks.Items.Refresh()
                 $ui.PlanText.Text = "採用する測定方式: $($plan.Options.ModeLabel)"

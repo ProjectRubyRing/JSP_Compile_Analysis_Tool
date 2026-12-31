@@ -101,7 +101,7 @@ namespace JspAudit
 
         internal Lane CreateLane(Lane basis)
         {
-            // 読取り専用の入力だけを共有し、JVM・出力先・実効値・診断・タグの計測結果を分離する。
+            // 読取り専用の入力だけを共有し、出力先・実効値・診断・タグの計測結果を分離する。
             Lane trial = new Lane {
                 Id = basis.Id + "-" + Mask, Title = basis.Title + " " + Label, Kind = basis.Kind, Side = basis.Side,
                 Requested = true, IsTrial = true, JavaExe = basis.JavaExe, BootJar = basis.BootJar, HelperDir = basis.HelperDir,
@@ -199,7 +199,7 @@ namespace JspAudit
             if (servlet != null) { lane.JspFileOptions.TryGetValue(servlet, out options); }
             Effective = JspVariant.Effective(options);
             Detail = LaneRunner.OneLine(u.Detail);
-            if (servlet != null) { Detail = "web.xml の jsp-file 専用のページです。サーバーの JSP 設定は適用されません。" + Detail; }
+            if (servlet != null) { Detail = "web.xml の jsp-file 専用のページです。サーバーの JSP 設定は効きません。" + Detail; }
         }
     }
 
@@ -316,14 +316,7 @@ namespace JspAudit
                     (t.Regressions == Best.Regressions && (t.Variant.Overrides.Count < Best.Variant.Overrides.Count ||
                     (t.Variant.Overrides.Count == Best.Variant.Overrides.Count && r.Max < Best.Find(failure.Key).Max)))) { Best = t; }
             }
-            if (Best != null)
-            {
-                Advice = (lane.Kind == JspAudit.Lane.Estimate ? "推定では成功します。対象版の ZIP で実測してから適用してください。" : "この設定で成功することを実測しました。")
-                    + (Best.Regressions > 0 ? "ただし、いま成功している別の JSP が " + Best.Regressions + " 件失敗します。" : "")
-                    + "適用前に、ほかの JSP の動作と性能も確認してください。"
-                    + (failure.Source != null && failure.Source.AlsoJspFile != null ? "web.xml の jsp-file から使う経路には設定が効かず、失敗が残ります。" : "");
-                return;
-            }
+            if (Best != null) { Advice = AdviceFor(Best); return; }
             Diagnostic d = failure.Diagnostics.Find(delegate(Diagnostic x) { return x.Category == Classifier.MethodTooLong; });
             if (d == null && failure.Diagnostics.Count > 0) { d = failure.Diagnostics[0]; }
             string reason = lane.Trials.Count == 0 ? "設定ごとの比較をしていません。"
@@ -331,6 +324,15 @@ namespace JspAudit
                 : failed == JspVariant.All.Length - 1 ? "7 通りのどの設定でも失敗しました。"
                 : "成功を確認できた設定はありません（測定できなかった設定があります）。";
             Advice = reason + (d == null || string.IsNullOrEmpty(d.Advice) ? "「08_エラー・未測定」の診断を確認してください。" : d.Advice);
+        }
+
+        /// <summary>この対象に trial の設定を勧めるときの、確認事項。</summary>
+        internal string AdviceFor(SettingTrial trial)
+        {
+            return (Lane.Kind == JspAudit.Lane.Estimate ? "推定では成功します。対象版の ZIP で実測してから適用してください。" : "この設定で成功することを実測しました。")
+                + (trial.Regressions > 0 ? "ただし、いま成功している別の JSP が " + trial.Regressions + " 件失敗します。" : "")
+                + "適用前に、ほかの JSP の動作と性能も確認してください。"
+                + (Failure.Source != null && Failure.Source.AlsoJspFile != null ? "web.xml の jsp-file から使う経路には設定が効かず、失敗が残ります。" : "");
         }
     }
 

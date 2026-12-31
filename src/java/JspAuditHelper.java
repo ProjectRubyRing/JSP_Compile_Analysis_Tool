@@ -67,6 +67,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -291,21 +292,16 @@ final class ModuleLauncher {
 
         Map<String, String> unresolved = new LinkedHashMap<>();
         List<String> resolved = new ArrayList<>();
-        ModuleSpec engineSpec = engineSpec(base, job);
-        ModuleSpec appSpec = appSpec(base, job, resolved, unresolved);
-        ModuleFinder finder = new ModuleFinder() {
-            @Override
-            public ModuleSpec findModule(String name, ModuleLoader delegateLoader) {
-                if (ENGINE.equals(name)) {
-                    return engineSpec;
-                }
-                return APP.equals(name) ? appSpec : null;
+        Module engine = load(base, ENGINE, engineSpec(base, job));
+        ClassLoader app = load(base, APP, appSpec(base, job, resolved, unresolved)).getClassLoader();
+        // 設定を変えた測定では、WAR のコード（タグ検証クラスなど）を設定ごとに読み込み直し、前の測定の状態を引き継がない
+        Supplier<ClassLoader> freshApp = () -> {
+            try {
+                return load(base, APP, appSpec(base, job, new ArrayList<>(), new LinkedHashMap<>())).getClassLoader();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
             }
         };
-        ModuleLoader dynamic = new DelegatingModuleLoader(base, finder);
-
-        ClassLoader app = dynamic.loadModule(APP).getClassLoader();
-        Module engine = dynamic.loadModule(ENGINE);
 
         job.put("app.module.resolved", resolved);
         List<String> missing = new ArrayList<>();
@@ -321,16 +317,26 @@ final class ModuleLauncher {
             }
         };
         Class<?> main = engine.getClassLoader().loadClass("jspaudit.Engine");
-        Method m = main.getMethod("run", Map.class, PrintStream.class, ClassLoader.class, Function.class);
+        Method m = main.getMethod("run", Map.class, PrintStream.class, ClassLoader.class, Supplier.class, Function.class);
         m.setAccessible(true);
         try {
-            return (Integer) m.invoke(null, job, events, app, modules);
+            return (Integer) m.invoke(null, job, events, app, freshApp, modules);
         } catch (InvocationTargetException e) {
             if (e.getCause() instanceof Exception) {
                 throw (Exception) e.getCause();
             }
             throw e;
         }
+    }
+
+    private static Module load(ModuleLoader base, String name, ModuleSpec spec) throws Exception {
+        ModuleFinder finder = new ModuleFinder() {
+            @Override
+            public ModuleSpec findModule(String wanted, ModuleLoader delegateLoader) {
+                return name.equals(wanted) ? spec : null;
+            }
+        };
+        return new DelegatingModuleLoader(base, finder).loadModule(name);
     }
 
     private static ModuleSpec engineSpec(ModuleLoader base, Map<String, List<String>> job) throws Exception {
@@ -404,21 +410,23 @@ final class Engine {
 
     private final Map<String, List<String>> job;
     private final Events events;
-    private final ClassLoader app;
+    private ClassLoader app;
+    private final Supplier<ClassLoader> freshApp;
     private final Function<String, ClassLoader> modules;
     /** 出力先フォルダーの通し番号。 */
     private int batches;
 
-    private Engine(Map<String, List<String>> job, PrintStream out, ClassLoader app, Function<String, ClassLoader> modules) {
+    private Engine(Map<String, List<String>> job, PrintStream out, ClassLoader app, Supplier<ClassLoader> freshApp, Function<String, ClassLoader> modules) {
         this.job = job;
         this.events = new Events(out);
         this.app = app;
+        this.freshApp = freshApp;
         this.modules = modules;
     }
 
-    public static int run(Map<String, List<String>> job, PrintStream out, ClassLoader app,
+    public static int run(Map<String, List<String>> job, PrintStream out, ClassLoader app, Supplier<ClassLoader> freshApp,
                           Function<String, ClassLoader> modules) throws Exception {
-        return new Engine(job, out, app, modules).execute();
+        return new Engine(job, out, app, freshApp, modules).execute();
     }
 
     private int execute() throws Exception {
@@ -434,30 +442,46 @@ final class Engine {
             return 0;
         }
 
-        File scratch = new File(one("scratch"));
-        File root = new File(one("inputRoot"));
-        WarResources resources = WarResources.load(Path.of(one("resources")), root);
+        WarResources resources = WarResources.load(Path.of(one("resources")), new File(one("inputRoot")));
         WebXml web = WebXml.load(resources);
         ClassLoader jstl = list("noSharedJstl").isEmpty() ? modules.apply("jakarta.servlet.jstl.api") : null;
+        EcjMessages ecj = new EcjMessages();
+        AtomicInteger done = new AtomicInteger();
+        if (list("trial").isEmpty()) {
+            measure(resources, web, jstl, ecj, list("init"), new File(one("scratch")), done);
+        }
+        // 設定を変えた測定は、同じ版のものを 1 つの JVM で続けて行う。設定ごとの起動と、動き始めの遅い時間を省くため
+        Map<String, List<String>> init = byName("trialInit");
+        for (String line : list("trial")) {
+            int tab = line.indexOf('\t');
+            String id = line.substring(0, tab);
+            System.err.println("@@trial " + id);
+            events.emit(Events.map("ev", "trial", "id", id));
+            app = freshApp.get();
+            Thread.currentThread().setContextClassLoader(app);
+            batches = 0;
+            measure(resources, web, jstl, ecj, init.getOrDefault(id, List.of()), new File(line.substring(tab + 1)), done);
+            events.emit(Events.map("ev", "trial-end", "id", id));
+        }
+        events.emit(Events.map("ev", "end", "done", done.get()));
+        return 0;
+    }
+
+    /** 1 つの JSP 設定で、対象のページをすべて翻訳・コンパイルする。 */
+    private void measure(WarResources resources, WebXml web, ClassLoader jstl, EcjMessages ecj, List<String> init, File scratch, AtomicInteger done) throws Exception {
         Tlds tlds = Tlds.load(resources, web, jstl, list("extraJar"));
         events.emit(Events.map("ev", "webapp",
             "servletVersion", web.major + "." + web.minor, "versionBasis", web.versionBasis,
             "metadataComplete", web.metadataComplete, "jspConfig", web.hasJspConfig,
             "groups", describeGroups(web), "tlds", tlds.report(), "notes", web.notes, "problems", tlds.problems));
-
-        EcjMessages ecj = new EcjMessages();
-        // jsp-file だけから届くページ。EAP はそのサーブレットへサーバーの JSP 設定を渡さないので、組を分ける
-        Map<String, List<String>> named = byServlet("named");
-        Map<String, List<String>> namedInit = byServlet("namedInit");
-        AtomicInteger done = new AtomicInteger();
         SessionFactory factory = (params, dir, number) ->
             new Session(resources, web, tlds, params, dir, app, events, ecj, number);
-        compileAll(factory, null, list("init"), list("unit"), scratch, ecj.size(), done);
-        for (Map.Entry<String, List<String>> e : named.entrySet()) {
+        compileAll(factory, null, init, list("unit"), scratch, ecj.size(), done);
+        // jsp-file だけから届くページ。EAP はそのサーブレットへサーバーの JSP 設定を渡さないので、組を分ける
+        Map<String, List<String>> namedInit = byName("namedInit");
+        for (Map.Entry<String, List<String>> e : byName("named").entrySet()) {
             compileAll(factory, e.getKey(), namedInit.getOrDefault(e.getKey(), List.of()), e.getValue(), scratch, ecj.size(), done);
         }
-        events.emit(Events.map("ev", "end", "done", done.get()));
-        return 0;
     }
 
     private interface SessionFactory {
@@ -490,8 +514,8 @@ final class Engine {
         }
     }
 
-    /** 「サーブレット名 TAB 値」の並びを、サーブレット名ごとにまとめる。 */
-    private Map<String, List<String>> byServlet(String key) {
+    /** 「名前 TAB 値」の並びを、名前（jsp-file のサーブレット名や、設定の ID）ごとにまとめる。 */
+    private Map<String, List<String>> byName(String key) {
         Map<String, List<String>> out = new LinkedHashMap<>();
         for (String s : list(key)) {
             int tab = s.indexOf('\t');
@@ -549,7 +573,10 @@ final class Engine {
                 record.fail(t);
             }
             if (t instanceof OutOfMemoryError) {
-                events.emit(record.toEvent());
+                // 続けて測っているときは、前の設定の影響かもしれない。結果にせず、親が専用の JVM で測り直す
+                if (list("trial").isEmpty()) {
+                    events.emit(record.toEvent());
+                }
                 events.log("fatal", "OutOfMemoryError: " + record.uri);
                 Runtime.getRuntime().halt(5);
             }
@@ -690,7 +717,7 @@ final class Session {
             f.set(runtime, map);
             return f.get(runtime) == map;
         } catch (Exception | LinkageError e) {
-            events.log("warn", "タグファイルの観測を設定できない（結果はページ側の情報だけになる）: " + e);
+            events.log("warn", "タグファイルの調査を設定できません（ページ側の情報だけになります）: " + e);
             return false;
         }
     }
@@ -729,7 +756,7 @@ final class Session {
             c.init(ctxt, wrapper);
             f.set(ctxt, c);
         } catch (Exception | LinkageError e) {
-            events.log("warn", "観測用コンパイラを差し込めない（標準の経路で続行する）: " + record.uri + " : " + e);
+            events.log("warn", "調査用のコンパイラを組み込めません（標準のコンパイラで続けます）: " + record.uri + " : " + e);
         }
     }
 
@@ -858,7 +885,7 @@ final class AuditCompiler extends JDTCompiler {
                 }
             }
         } catch (Exception | LinkageError e) {
-            session.events.log("warn", "構文木を読めない: " + record.uri + " : " + e);
+            session.events.log("warn", "JSP の構文を読み取れません: " + record.uri + " : " + e);
         }
         record.includes = tree.includes;
         record.tags = tree.tags();
@@ -1589,7 +1616,7 @@ final class ProductDefaults {
             events.emit(Events.map("ev", "defaults", "values", values,
                 "jar", String.valueOf(c.getProtectionDomain().getCodeSource().getLocation())));
         } catch (Exception | LinkageError e) {
-            events.log("warn", "JspDefinition から既定値を読めない: " + e);
+            events.log("warn", "JspDefinition から既定値を読み取れません: " + e);
         }
     }
 
@@ -1676,7 +1703,7 @@ final class Tlds {
         for (Map.Entry<String, Set<String>> e : providers.entrySet()) {
             if (e.getValue().size() > 1) {
                 t.problems.add("同じ URI の TLD が複数ある: " + e.getKey() + " ← " + new java.util.TreeSet<>(e.getValue())
-                    + "（採用: " + t.origins.get(e.getKey()) + "。EAP での採用順は保証されない）");
+                    + "（使うのは " + t.origins.get(e.getKey()) + "。EAP がどれを使うかは決まっていません）");
             }
         }
         t.readJstl(jstl);
@@ -1708,7 +1735,7 @@ final class Tlds {
                 return;
             }
         }
-        problems.add("jsp-config の taglib-location が見つからない: " + uri + " → " + location);
+        problems.add("jsp-config の taglib-location が見つかりません: " + uri + " → " + location);
     }
 
     private Tld readFile(WarResources.Entry e, Map<String, Tld> tlds) {
@@ -1721,7 +1748,7 @@ final class Tlds {
             tlds.put(e.path, t);
             return t;
         } catch (Exception ex) {
-            problems.add("TLD を解析できない: " + e.path + " : " + ex);
+            problems.add("TLD を解析できません: " + e.path + " : " + ex);
             return null;
         }
     }
@@ -1742,17 +1769,17 @@ final class Tlds {
                         tlds.putIfAbsent(t.root.childText("uri"), t);
                     }
                 } catch (Exception ex) {
-                    problems.add("TLD を解析できない: " + key + " : " + ex);
+                    problems.add("TLD を解析できません: " + key + " : " + ex);
                 }
             }
         } catch (Exception ex) {
-            problems.add("JAR を開けない: " + (external ? file.getPath() : path) + " : " + ex);
+            problems.add("JAR を開けません: " + (external ? file.getPath() : path) + " : " + ex);
         }
     }
 
     private void readJstl(ClassLoader jstl) {
         if (jstl == null) {
-            problems.add("jakarta.servlet.jstl.api モジュールを読み込めないため、共有 JSTL の TLD は無い");
+            problems.add("jakarta.servlet.jstl.api モジュールを読み込めないため、共有 JSTL の TLD はありません");
             return;
         }
         for (String name : JSTL_TLDS) {
@@ -1763,7 +1790,7 @@ final class Tlds {
             try {
                 convert(null, parse("jakarta.servlet.jstl.api!/META-INF/" + name, in));
             } catch (Exception ex) {
-                problems.add("共有 TLD を解析できない: " + name + " : " + ex);
+                problems.add("共有 TLD を解析できません: " + name + " : " + ex);
             }
         }
     }
@@ -1953,13 +1980,13 @@ final class WebXml {
         WebXml w = new WebXml();
         WarResources.Entry e = res.entry("/WEB-INF/web.xml");
         if (e == null) {
-            w.setVersion(VERSION_WITHOUT_WEB_XML, "web.xml なし（EAP は最新版 6.0 とみなす）");
+            w.setVersion(VERSION_WITHOUT_WEB_XML, "web.xml なし（EAP は最新の 6.0 とみなします）");
         } else {
             try {
                 w.readWebXml(SafeXml.parse(new FileInputStream(e.file)));
             } catch (Exception ex) {
-                w.notes.add("web.xml を解析できない: " + ex);
-                w.setVersion("3.1", "web.xml 解析不能のため EAP の既定 3.1 を仮定");
+                w.notes.add("web.xml を解析できません: " + ex);
+                w.setVersion("3.1", "web.xml を解析できないため、EAP の既定の 3.1 とみなしました");
             }
         }
         if (!w.metadataComplete) {
@@ -2006,7 +2033,7 @@ final class WebXml {
                     }
                 }
             } catch (Exception ex) {
-                notes.add(e.path + " の web-fragment.xml を確認できない: " + ex);
+                notes.add(e.path + " の web-fragment.xml を確認できません: " + ex);
             }
         }
     }
@@ -2061,7 +2088,7 @@ final class WebXml {
             major = v.charAt(0) - '0';
             minor = v.charAt(2) - '0';
         } else {
-            notes.add("web.xml の版を解釈できない: " + v);
+            notes.add("web.xml の版を解釈できません: " + v);
         }
     }
 
