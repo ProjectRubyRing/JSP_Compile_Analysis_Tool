@@ -41,5 +41,5 @@ $ids = @(Get-ChildItem -LiteralPath $r.Out -Filter 'engine_*.log' -Recurse | For
 $leftover = @(Get-Process -Name java -ErrorAction SilentlyContinue | Where-Object { $ids -contains $_.Id })
 Add-Case 'F-gui-process' '中止した後に、この実行で起動した JVM を残さない' 'True/0' "$($ids.Count -gt 0)/$($leftover.Count)"
 $r = Drive '信頼しない' @{ War = (Join-Path $in 'container.war'); Trust = 'No' }
-Add-Case 'A-gui-untrusted' '信頼確認で「いいえ」なら、コンパイルせず棚卸しだけを行う' '完了しました。/False/1' "$($r['状態'])/$($r.Data.compile)/$($r.Excel)"
+Add-Case 'A-gui-untrusted' '信頼確認で「いいえ」なら、コンパイルせず、ファイル一覧だけを作る' '完了しました。/False/1' "$($r['状態'])/$($r.Data.compile)/$($r.Excel)"
 Complete-TestGroup

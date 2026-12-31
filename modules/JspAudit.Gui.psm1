@@ -173,7 +173,7 @@ function Show-JspAuditWindow {
         & $newRow $p '対象の servlet-container（任意）' "$($s[0])Container" '' '' '設定ファイルに複数あるときの名前。空欄なら default-servlet-container を使います'
         & $newRow $p '追加モジュールの置き場所（任意）' "$($s[0])Modules" 'folder' '' '標準の modules とは別の場所にあるモジュール。複数は「;」で区切ります'
         & $newRow $p 'この版だけの追加依存 JAR（任意）' "$($s[0])Jars" 'file' 'JAR|*.jar|すべて|*.*' 'JAR またはフォルダー。複数は「;」で区切ります'
-        $q = & $newGroup $ui.ProductPanel "既存生成物 $($s[1])（EAP 本体がなくても取り込めます）" $false '出所ファイル（対象 WAR の SHA-256・製品版・実行世代）で確認できたものだけを、この版の結果として比較に使う。確認できなければ単体で測定します。'
+        $q = & $newGroup $ui.ProductPanel "既存生成物 $($s[1])（EAP 本体がなくても取り込めます）" $false '出所ファイル（対象 WAR の SHA-256・製品版・実行世代）で確認できたものだけを、この版の結果として比較に使います。確認できなければ単体で測定します。'
         & $newRow $q 'class のフォルダーまたは ZIP' "$($s[0])Classes" 'folder' '' 'standalone\tmp\（WAR 名）の下など'
         & $newRow $q '出所ファイル' "$($s[0])Provenance" 'file' 'テキスト|*.txt|すべて|*.*' 'class のフォルダーに provenance.txt があれば自動で使います'
         & $newRow $q '対応表 CSV（class,jsp）' "$($s[0])ClassMap" 'file' 'CSV|*.csv|すべて|*.*' ''
