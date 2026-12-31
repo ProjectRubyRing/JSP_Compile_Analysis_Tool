@@ -17,7 +17,7 @@ $base = @{ OldZip = $zips.OldZip; NewZip = $zips.NewZip; OutDir = (Join-Path $Wo
 if ($Part -eq 'Stuck') {
 $jobs = @{}
 foreach ($w in 'hang', 'halt') { $a = $base.Clone(); $a.War = (Join-Path $wars "$w.war"); $a.TimeoutSeconds = 10; $jobs[$w] = Start-Audit $a $ToolRoot }
-foreach ($w in @(@('hang', 'タイムアウト', '*秒以内に終わらない*'), @('halt', 'JVM の強制終了', '*JVM が異常終了した*'))) {
+foreach ($w in @(@('hang', 'タイムアウト', '*秒以内に終わらない*'), @('halt', 'JVM の強制終了', '*JVM が異常終了しました*'))) {
     $r = Wait-Audit $jobs[$w[0]]
     foreach ($l in 'old', 'new') {
         $u = Get-Unit $r.Data $l '/p3-trap.jsp'

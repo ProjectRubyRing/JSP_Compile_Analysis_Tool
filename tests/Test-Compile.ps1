@@ -51,7 +51,7 @@ $u = Get-Unit $d 'new' '/include/dynamic.jsp'
 Add-Case 'C-dynamic-include' '動的 include の呼出し先は親の長さに加えない' 'True/True' "$($u.max -lt 1000)/$((Get-Unit $d 'new' '/include/small-parent.jsp').max -gt 50000)" "親 M=$($u.max)"
 Add-Case 'C-dynamic-kinds' '動的 include・forward・実行時に決まる参照を区別' '/include/child.jsp,,/include/small-parent.jsp,/index.jsp' (($u.includes | ForEach-Object { $_.child }) -join ',')
 $k = (Get-Unit $d 'new' '/prelude/page.jsp').includes | ForEach-Object { "$($_.kind):$($_.child)" }
-Add-Case 'C-prelude' '暗黙の prelude / coda' '暗黙のprelude:/WEB-INF/inc/prelude.jspf,暗黙のcoda:/WEB-INF/inc/coda.jspf' ($k -join ',')
+Add-Case 'C-prelude' '暗黙の prelude / coda' 'include-prelude（web.xml の指定）:/WEB-INF/inc/prelude.jspf,include-coda（web.xml の指定）:/WEB-INF/inc/coda.jspf' ($k -join ',')
 foreach ($c in @(@('/max/helper-method.jsp', '補助メソッド（_jspx_meth_*）'), @('/max/declaration.jsp', 'JSP 宣言部のメソッド'), @('/inner/fragment.jsp', '内部クラス'), @('/WEB-INF/tags/wide.tag', '共有タグ（doTag）'))) {
     $u = Get-Unit $d 'new' $c[0]
     Add-Case "C-area-$($c[0])" "_jspService 以外が最大: $($c[1])" "$($c[1])/True" "$($u.area)/$($null -eq $u.jspService -or $u.max -gt $u.jspService)" "M=$($u.max)、_jspService=$($u.jspService)、最大 $($u.maxClass).$($u.maxMethod)"
@@ -129,14 +129,14 @@ $bad = 0
 foreach ($row in $t4) {
     if ($row['測定方式'] -eq '—') { continue }
     $lane = @($d.lanes | Where-Object { $_.title -eq $row['測定方式'] })[0]
-    $key = $row['完全パス（大小文字は WAR のとおり）']
+    $key = $row['ファイルのパス（大文字・小文字は WAR のとおり）']
     $item = @($d.war.items | Where-Object { ($_.webPath -ceq $key) -or ("$($_.container)!/$($_.path)" -ceq $key) })[0]
     $u = Get-Unit $d $lane.id $item.key
-    foreach ($p in @(@('最大メソッド長', 'max'), @('残り', 'remaining'), @('_jspService', 'jspService'), @('主 class（バイト）', 'mainBytes'), @('class 合計（バイト）', 'totalBytes'), @('測定状態', 'state'), @('危険度', 'level'))) {
+    foreach ($p in @(@('最大メソッド長', 'max'), @('残り', 'remaining'), @('_jspService', 'jspService'), @('主クラスのサイズ（バイト）', 'mainBytes'), @('class の合計サイズ（バイト）', 'totalBytes'), @('測定状態', 'state'), @('危険度', 'level'))) {
         $v = if ($row.ContainsKey($p[0])) { $row[$p[0]] } else { $null }
         if ("$v" -cne "$($u[$p[1]])") { $bad++ }
     }
-    if ($row['原本（バイト）'] -ne $item.bytes) { $bad++ }
+    if ($row['JSP ファイル（バイト）'] -ne $item.bytes) { $bad++ }
 }
 Add-Case 'G-list' "04 の全行（$($t4.Count) 行）が元データと一致し、残り = 65,535 − M" 0 $bad $r.Info.excel
 $wrong = @($t6 | Where-Object { $_.ContainsKey('メソッド長（バイト）') -and ($_['残り'] -ne 65535 - $_['メソッド長（バイト）'] -or [Math]::Abs($_['使用率'] - $_['メソッド長（バイト）'] / 65535) -gt 1e-12) }).Count
@@ -163,7 +163,7 @@ foreach ($row in $t10) {
 Add-Case 'G-trial-values' '10 の全セルが元データと一致し、失敗は「上限超過」「エラー」と表示する' 0 $bad $r.Info.excel
 foreach ($side in 'old', 'new') {
     $trials = @($d.settingTrials | Where-Object { $_.lane -eq $side })
-    Add-Case "E-trials-$side" '各条件を専用の JVM と作業場所で実行する' "$variants/8" "$(($trials.variant) -join ',')/$(@($trials | Where-Object { (Test-Path -LiteralPath $_.log) -and (Test-Path -LiteralPath (Join-Path $r.Info.work ('lane_' + $_.id + '\scratch'))) }).Count)"
+    Add-Case "E-trials-$side" '各条件を専用の作業場所で実行し、ログも条件ごとに残す' "$variants/8" "$(($trials.variant) -join ',')/$(@($trials | Where-Object { (Test-Path -LiteralPath $_.log) -and (Test-Path -LiteralPath (Join-Path $r.Info.work ('lane_' + $_.id + '\scratch'))) }).Count)"
     $bad = 0
     foreach ($trial in $trials) {
         $flags = @($trial.units | Where-Object { $_.key -ceq '/limit/near-95.jsp' })[0].effective
@@ -224,7 +224,7 @@ $book = Read-Xlsx $r.Info.excel; $t2 = Get-Table $book['02_版間比較'] 4
 $n = 0; foreach ($row in $t2) { $c = @($d.comparisons | Where-Object { $_.key -ceq $row['対象パス'] })[0]; $x = if ($row.ContainsKey('新−旧 最大メソッド')) { $row['新−旧 最大メソッド'] } else { $null }; if ("$x" -ne "$($c.diffMax)") { $n++ } }
 Add-Case 'G-02-diff' "02 の差分（$($t2.Count) 行）が元データと一致し、測れない行は空欄" 0 $n $r.Info.excel
 $order = @($t2 | ForEach-Object { $_['優先区分'] } | Select-Object -Unique)
-Add-Case 'G-02-order' '02 の並び順' '旧成功→新メソッド長超過,その他のメソッド長超過,新版で危険域に移行,危険・警告・注意,その他,要確認' ($order -join ',') $r.Info.excel
+Add-Case 'G-02-order' '02 の並び順' '新版で新たに上限超過,その他の上限超過,新版で新たに危険,上限に近い（注意以上）,通常,要確認' ($order -join ',') $r.Info.excel
 $first = ($book['01_調査概要'].Values | ForEach-Object { $_[1] }) -join ' '
 Add-Case 'G-01-zip' '実測だけの概要に推定の案内を混ぜない' 'True/False' "$($first -like '*実測で判定できた*')/$($first -like '*推定値*')"
 Remove-Item -LiteralPath $r.Info.work -Recurse -Force

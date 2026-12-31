@@ -14,7 +14,7 @@ Import-JspAuditCore
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 Start-TestGroup "Modes-$Part" $ResultDir
 $wars = Join-Path $WorkRoot 'wars'
-[void](& (Join-Path $PSScriptRoot 'New-TestWar.ps1') -OutDir $wars -Name main, patterns, steps)
+[void](& (Join-Path $PSScriptRoot 'New-TestWar.ps1') -OutDir $wars -Name main, patterns, steps, deep)
 
 $zips = Get-FixtureDirectory
 $pair = Get-FixtureZips
@@ -81,11 +81,18 @@ if ($Part -eq 'Estimate') {
     Add-Case 'H-diff' '比較シートに推定値だけを表示し、差は新版から旧版を引いた値とする' 'True/False' "$($jump['推定の差（新版 − 旧版）'] -eq ($jump['8.1.9 推定の最大メソッド長'] - $jump['8.1.0 推定の最大メソッド長']))/$($jump.ContainsKey('新−旧 最大メソッド'))"
     $x = [IO.Path]::GetFullPath((Join-Path $WorkRoot 'no-jdk')); [void][IO.Directory]::CreateDirectory($x)
     $r = Wait-Audit (Begin @{ War = (Join-Path $wars 'patterns.war'); Mode = 'Estimate'; Java = $x; WorkDir = (Join-Path $WorkRoot 'work-nojdk') } $ToolRoot)
-    Add-Case 'H-no-jdk' 'JDK のパスが誤っていれば、指定を促す' $true ($r.Text -like '*bin\java.exe がない*' -and $r.Text -like '*JDK 21 のフォルダーを指定する*') (($r.Text -split "\r?\n" | Where-Object { $_ -like "*bin\java.exe*" -or $_ -like "*JDK 21 のフォルダーを指定する*" }) -join " ")
+    Add-Case 'H-no-jdk' 'JDK のパスが誤っていれば、指定を促す' $true ($r.Text -like '*bin\java.exe がありません*' -and $r.Text -like '*JDK 21 のフォルダーを指定してください*') (($r.Text -split "\r?\n" | Where-Object { $_ -like "*bin\java.exe*" -or $_ -like "*JDK 21 のフォルダーを指定してください*" }) -join " ")
     $e = Wait-Audit (Begin @{ War = (Join-Path $wars 'patterns.war'); Mode = 'Estimate'; OldZip = (Join-Path $zips 'cut.zip'); WorkDir = $work; CheckOnly = $true } $ToolRoot)
     Add-Case 'H-explicit' '明示した憶測モードでは ZIP を開かず、推定プログラムを一度だけ確認する' '0/True/1' "$($e.Exit)/$($e.Text -like '*指定した ZIP を使いません*')/$([regex]::Matches($e.Text, '\[OK\] 推定プログラム:').Count)"
     $e = Wait-Audit (Begin @{ War = (Join-Path $wars 'patterns.war'); Mode = 'Estimate'; NewVersion = '8.1.8'; WorkDir = $work; CheckOnly = $true } $ToolRoot)
     Add-Case 'H-version' '推定が未対応の新版に対して誤った版の推定値を出さない' 4 $e.Exit
+    $try = @((Get-Unit $d 'estNew' '/limit/new-over.jsp').diagnostics); $init = @((Get-Unit $d 'estNew' '/limit/clinit.jsp').diagnostics)
+    Add-Case 'H-method' '上限を超えたメソッドの名前を示し、中にある try の数だけ同じ診断を並べない' '1/_jspService(HttpServletRequest, HttpServletResponse)/1/<clinit>' "$($try.Count)/$($try[0].method)/$($init.Count)/$($init[0].method)"
+    $deep = Wait-Audit (Begin @{ War = (Join-Path $wars 'deep.war'); Mode = 'Estimate'; WorkDir = $work } $ToolRoot)
+    Add-Case 'H-deep' '長い else if と文字列の連結がある JSP も推定できる' '完全測定/完全測定' "$((Get-Unit $deep.Data 'estNew' '/else-if.jsp').state)/$((Get-Unit $deep.Data 'estNew' '/concat.jsp').state)" $deep.Info.json
+    $trial = @($deep.Data.settingTrials | Where-Object { $_.lane -eq 'estNew' -and $_.variant -eq '①' })[0]
+    $state = @{}; foreach ($u in $trial.units) { $state[$u.key] = $u.compiled }
+    Add-Case 'H-shared-tag' '共有タグは、使うページに効く設定で計算する（jsp-file のページにはサーバーの設定が効かない）' 'True/False' "$($state['/normal.jsp'])/$($state['/direct.jspf'])" $deep.Info.json
 }
 
 if ($Part -eq 'Zip') {
@@ -113,17 +120,17 @@ if ($Part -eq 'Zip') {
     # --- 足りない・壊れている・版が違う zip ---
     $check = { param([hashtable]$More) $a = @{ War = $war; OutDir = $base.OutDir; Java = $JdkHome; WorkDir = $work; CheckOnly = $true; TrustWar = $true }; foreach ($k in $More.Keys) { $a[$k] = $More[$k] }; Wait-Audit (Start-Audit $a $ToolRoot) }
     foreach ($x in @(
-            @('partial', '片方の ZIP が壊れている場合の環境チェック', @{ OldZip = $cut; NewZip = $maven }, '*cut.zip を zip として読めない*'),
+            @('partial', '片方の ZIP が壊れている場合の環境チェック', @{ OldZip = $cut; NewZip = $maven }, '*cut.zip を ZIP として読み取れません*'),
             @('same', '両版の欄に同じ本体 ZIP を指定', @{ OldZip = $server; NewZip = $server }, '*旧版と新版に同じ ZIP*'),
             @('duplicate', '同じリポジトリを 2 回指定', @{ NewZip = $maven; NewManagerZip = $maven }, '*ZIP が複数*'),
-            @('none', 'zip モードを選んだが、zip の指定がない', @{ Mode = 'Zip' }, '*EAP の zip が指定されていない*'),
-            @('cut', '途中で切れた zip', @{ OldZip = $cut }, '*cut.zip を zip として読めない*ダウンロードが途中で切れている*'),
-            @('missing', '存在しない zip', @{ OldZip = (Join-Path $zips 'x.zip') }, '*zip が見つからない*x.zip*'),
-            @('kind', 'EAP でも Maven リポジトリでもない zip', @{ OldZip = $manager }, '*installation-manager.zip は EAP 本体でも Maven リポジトリでもない*'),
-            @('swap', '8.1.9 の zip を 8.1.0 の欄に指定', @{ OldZip = $maven }, '*この欄は 8.1.0 用だが、検出した版は 8.1.9*'),
-            @('swap-new', '8.1.0 の zip を 8.1.9 の欄に指定', @{ NewZip = $server }, '*この欄は 8.1.9 用だが、検出した版は 8.1.0*'),
-            @('jar', 'Jastow の JAR が入っていない Maven リポジトリ', @{ NewZip = $lostZip }, '*必要な JAR が zip の中にない: io.undertow.jastow:jastow*'),
-            @('no-pack', 'モジュール定義が入っていない Maven リポジトリ', @{ NewZip = $noPack }, '*Galleon 機能パック*見つからない*8.1.0 の本体の zip も指定すると*'))) {
+            @('none', 'zip モードを選んだが、zip の指定がない', @{ Mode = 'Zip' }, '*EAP の ZIP が指定されていません*'),
+            @('cut', '途中で切れた zip', @{ OldZip = $cut }, '*cut.zip を ZIP として読み取れません*ダウンロードが途中で切れている*'),
+            @('missing', '存在しない zip', @{ OldZip = (Join-Path $zips 'x.zip') }, '*ZIP が見つかりません*x.zip*'),
+            @('kind', 'EAP でも Maven リポジトリでもない zip', @{ OldZip = $manager }, '*installation-manager.zip は EAP 本体でも Maven リポジトリでもありません*'),
+            @('swap', '8.1.9 の zip を 8.1.0 の欄に指定', @{ OldZip = $maven }, '*この欄は 8.1.0 用ですが、検出した版は 8.1.9*'),
+            @('swap-new', '8.1.0 の zip を 8.1.9 の欄に指定', @{ NewZip = $server }, '*この欄は 8.1.9 用ですが、検出した版は 8.1.0*'),
+            @('jar', 'Jastow の JAR が入っていない Maven リポジトリ', @{ NewZip = $lostZip }, '*必要な JAR が ZIP の中にありません: io.undertow.jastow:jastow*'),
+            @('no-pack', 'モジュール定義が入っていない Maven リポジトリ', @{ NewZip = $noPack }, '*Galleon 機能パック*見つかりません*8.1.0 の本体の ZIP も指定すると*'))) {
         $c = & $check $x[2]
         Add-Case "I-bad-$($x[0])" "測れない指定では理由を示す: $($x[1])" $true ($c.Exit -eq 4 -and $c.Text -like $x[3]) $c.Text
     }

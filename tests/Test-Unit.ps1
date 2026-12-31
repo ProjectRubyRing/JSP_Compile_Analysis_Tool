@@ -117,14 +117,14 @@ function New-Unit([string]$Lane, [string]$State, $Max, [long]$Class = 1000) {
 }
 $P = [JspAudit.Comparer]
 $ok = [JspAudit.State]::Measured; $over = [JspAudit.State]::TooLong; $ng = [JspAudit.State]::Failed; $part = [JspAudit.State]::Partial
-Add-Case 'U-example-a' 'a.jsp: 旧 64,000 成功・新 超過 → 最優先' '旧成功→新メソッド長超過' ($P::Label($P::Priority((New-Unit old $ok 64000), (New-Unit new $over $null))))
-Add-Case 'U-example-b' 'b.jsp: 旧 61,500 → 新 63,000 は危険域へ移行' '新版で危険域に移行/警告/危険' ("{0}/{1}/{2}" -f $P::Label($P::Priority((New-Unit old $ok 61500), (New-Unit new $ok 63000))), $t.Judge(61500), $t.Judge(63000))
-Add-Case 'U-example-c' 'c.jsp: 片側だけでも危険なら順位を付ける' '危険・警告・注意' ($P::Label($P::Priority($null, (New-Unit new $ok 63000))))
-Add-Case 'U-example-d' 'd.jsp: class 全体 110,000 でも M=24,000 なら通常' '通常/その他' ("{0}/{1}" -f $t.Judge(24000), $P::Label($P::Priority((New-Unit old $ok 24000 110000), (New-Unit new $ok 24000 110000))))
-Add-Case 'U-priority-old-only' '旧だけ超過（新は未測定）' 'その他のメソッド長超過' ($P::Label($P::Priority((New-Unit old $over $null), $null)))
-Add-Case 'U-priority-fixed' '旧は超過、新は成功（危険ではない）なら超過扱いにしない' 'その他' ($P::Label($P::Priority((New-Unit old $over $null), (New-Unit new $ok 30000))))
+Add-Case 'U-example-a' 'a.jsp: 旧 64,000 成功・新 超過 → 最優先' '新版で新たに上限超過' ($P::Label($P::Priority((New-Unit old $ok 64000), (New-Unit new $over $null))))
+Add-Case 'U-example-b' 'b.jsp: 旧 61,500 → 新 63,000 は危険域へ移行' '新版で新たに危険/警告/危険' ("{0}/{1}/{2}" -f $P::Label($P::Priority((New-Unit old $ok 61500), (New-Unit new $ok 63000))), $t.Judge(61500), $t.Judge(63000))
+Add-Case 'U-example-c' 'c.jsp: 片側だけでも危険なら順位を付ける' '上限に近い（注意以上）' ($P::Label($P::Priority($null, (New-Unit new $ok 63000))))
+Add-Case 'U-example-d' 'd.jsp: class 全体 110,000 でも M=24,000 なら通常' '通常/通常' ("{0}/{1}" -f $t.Judge(24000), $P::Label($P::Priority((New-Unit old $ok 24000 110000), (New-Unit new $ok 24000 110000))))
+Add-Case 'U-priority-old-only' '旧だけ超過（新は未測定）' 'その他の上限超過' ($P::Label($P::Priority((New-Unit old $over $null), $null)))
+Add-Case 'U-priority-fixed' '旧は超過、新は成功（危険ではない）なら超過扱いにしない' '通常' ($P::Label($P::Priority((New-Unit old $over $null), (New-Unit new $ok 30000))))
 Add-Case 'U-priority-failed' '新版がその他の失敗なら要確認へ' '要確認' ($P::Label($P::Priority((New-Unit old $ok 63000), (New-Unit new $ng $null))))
-Add-Case 'U-priority-partial' '部分測定でも観測した危険値は見落とさない' '危険・警告・注意' ($P::Label($P::Priority($null, (New-Unit new $part 63000))))
+Add-Case 'U-priority-partial' '部分測定でも観測した危険値は見落とさない' '上限に近い（注意以上）' ($P::Label($P::Priority($null, (New-Unit new $part 63000))))
 $o = @(@(4, 63000, '/b'), @(1, $null, '/z'), @(4, 65000, '/a'), @(0, $null, '/q'), @(3, 62500, '/c'), @(5, 100, '/n'), @(2, $null, '/y'))
 $list = New-Object 'System.Collections.Generic.List[object]'; foreach ($x in $o) { $list.Add($x) }
 $sorted = $list.ToArray(); [Array]::Sort($sorted, [Comparison[object]] { param($a, $b) $P::Order($a[0], (New-Unit x $ok $(if ($a[1]) { $a[1] } else { 1 })), $a[2], $b[0], (New-Unit x $ok $(if ($b[1]) { $b[1] } else { 1 })), $b[2]) })
@@ -213,9 +213,9 @@ try {
     $expected = @('mapped-file, value=false','generate-strings-as-char-arrays, value=true','tag-pooling, value=false') | ForEach-Object { "/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute(name=$_)" }
     Add-Case 'U-settings-all' '①②③ の jboss-cli コマンドと順序' ($expected -join '/') ($commands -join '/')
     Add-Case 'U-settings-cli-name' '改行を含む名前をコマンドに埋め込まない' $false ($all.Commands("bad`ncommand") -like '*bad*')
-    Add-Case 'U-settings-expr-default' '既定値付きの式は、その値を仮採用して明示' 'true/未解決の式。式に書かれた既定値を仮に採用' "$($e['trim-spaces'].Value)/$($e['trim-spaces'].Note)"
-    Add-Case 'U-settings-expr' '既定値のない式は製品既定を仮採用して明示' 'false/True' "$($e['optimize-scriptlets'].Value)/$($e['optimize-scriptlets'].Note -like '未解決の式*')"
-    Add-Case 'U-settings-keep' 'ツールによる変更を区別' 'true/True' "$($e['keep-generated'].Value)/$($e['keep-generated'].Note -like 'ツールによる変更*')"
+    Add-Case 'U-settings-expr-default' '既定値付きの式は、その値を仮採用して明示' 'true/値が実行時に決まる式です。式に書かれた既定値を仮に使いました' "$($e['trim-spaces'].Value)/$($e['trim-spaces'].Note)"
+    Add-Case 'U-settings-expr' '既定値のない式は製品既定を仮採用して明示' 'false/True' "$($e['optimize-scriptlets'].Value)/$($e['optimize-scriptlets'].Note -like '値が実行時に決まる式*')"
+    Add-Case 'U-settings-keep' 'ツールが変えた値を区別' 'true/True' "$($e['keep-generated'].Value)/$($e['keep-generated'].Note -like '調査用に true へ変更しました*')"
     Add-Case 'U-settings-secret' '秘密値を収集しない（Jasper 以外のプロパティは読まない）' 'org.apache.jasper.compiler.Parser.STRICT_WHITESPACE' (@($x.SystemProperties.Keys) -join ',')
     Add-Case 'U-settings-init' '初期化パラメーターへの変換' 'True/True' "$([JspAudit.JspSettings]::InitParams($x.Effective($null, $null)).Contains('mappedfile=false'))/$([JspAudit.JspSettings]::InitParams($x.Effective($null, $null)).Contains('suppressSmap=true'))"
     $dmr = Join-Path $tmp 'jsp.txt'
@@ -294,6 +294,8 @@ try {
     $unit = New-Unit 'existWar' $ok 90; $unit.Source = $page; $unit.Key = $page.Key
     $existing.Units[$page.Key] = $unit
     $run.Lanes.Add($existing)
+    $new.State = $ok; $exit = foreach ($s in $ok, '未測定', '部分測定') { $unit.State = $s; $run.ExitCode }; $unit.State = $ok; $new.State = $ng
+    Add-Case 'U-exit-bundled' 'WAR に同梱の class がない JSP を未測定と数えて終了コードを 1 にしない' '0/0/1' ($exit -join '/')
     $sheets = Read-TestReport $run 'mixed'
     $review = @(Get-Table $sheets['03_優先調査'] 3)[0]
     $run.Options.WarPath = Join-Path $tmp ((('長い名前&' * 40).Substring(0, 180)) + '.war')

@@ -6,6 +6,7 @@
       main.war      文字コード・取込・タグ・内部クラス・上限付近・各種エラーをまとめた WAR
       patterns.war  スクリプトレット・JSTL・タグの書き方をいろいろ混ぜた WAR（憶測モードの誤差を測る）
       steps.war     反復出力を段階的に増やし、上限の手前から超過までを並べた WAR
+      deep.war      長い else if と文字列の連結、設定の違う 2 つの経路から使う共有タグを含む WAR
       empty.war     JSP がない WAR
       broken.war    途中で切れた WAR
       hostile.war   展開先の外を指すパス・重複・予約名・大小文字違いを含む WAR
@@ -371,6 +372,19 @@ foreach ($n in $Name) {
         'main' { New-MainWar $file }
         'patterns' { New-PatternsWar $file }
         'steps' { New-StepsWar $file }
+        'deep' {
+            New-Zip $file {
+                param($z)
+                Add-Text $z 'WEB-INF/web.xml' '<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.0"><servlet><servlet-name>direct</servlet-name><jsp-file>/direct.jspf</jsp-file></servlet><servlet-mapping><servlet-name>direct</servlet-name><url-pattern>/direct</url-pattern></servlet-mapping></web-app>'
+                $b = New-Object Text.StringBuilder; $s = New-Object Text.StringBuilder
+                foreach ($i in 1..900) { [void]$b.Append("else if (x == $i) { r = `"$i`"; }`n"); [void]$s.Append("`n + `"x$i`" + a") }
+                Add-Text $z 'else-if.jsp' "$Page`n<% int x = request.getContentLength(); String r = `"`"; if (x == 0) { r = `"0`"; }`n$b%><%= r %>`n"
+                Add-Text $z 'concat.jsp' "$Page`n<% String a = request.getMethod(); String s = a$s; %><%= s %>`n"
+                Add-Text $z 'WEB-INF/tags/long.tag' ("<%@ tag pageEncoding=`"UTF-8`" %>`n" + (Get-Lines 9600))
+                Add-Text $z 'normal.jsp' "$Page`n$Tags`n<t:long/>`n"
+                Add-Text $z 'direct.jspf' "$Page`n$Tags`n<t:long/>`n"
+            }
+        }
         'empty' { New-Zip $file { param($z) Add-Text $z 'index.html' '<html></html>'; Add-Text $z 'WEB-INF/web.xml' '<web-app/>' } }
         'broken' {
             New-Zip $file { param($z) Add-Text $z 'a.jsp' "$Page`n<p>a</p>`n"; Add-Text $z 'b.jsp' "$Page`n<p>b</p>`n" }
