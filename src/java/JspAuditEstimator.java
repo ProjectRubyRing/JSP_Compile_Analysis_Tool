@@ -2665,7 +2665,7 @@ public final class JspAuditEstimator {
             } catch (JspError e) {
                 throw e;
             } catch (SAXParseException e) {
-                throw new JspError(CAT_SYNTAX, source.path, e.getLineNumber(), "XML として正しくない: " + e.getMessage());
+                throw new JspError(CAT_SYNTAX, source.path, e.getLineNumber(), "XML として正しくありません: " + e.getMessage());
             } catch (Exception e) {
                 throw new JspError(CAT_SYNTAX, source.path, 1, "XML を解析できません: " + e);
             }

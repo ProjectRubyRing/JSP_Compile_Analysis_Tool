@@ -1702,7 +1702,7 @@ final class Tlds {
         }
         for (Map.Entry<String, Set<String>> e : providers.entrySet()) {
             if (e.getValue().size() > 1) {
-                t.problems.add("同じ URI の TLD が複数ある: " + e.getKey() + " ← " + new java.util.TreeSet<>(e.getValue())
+                t.problems.add("同じ URI の TLD が複数あります: " + e.getKey() + " ← " + new java.util.TreeSet<>(e.getValue())
                     + "（使うのは " + t.origins.get(e.getKey()) + "。EAP がどれを使うかは決まっていません）");
             }
         }

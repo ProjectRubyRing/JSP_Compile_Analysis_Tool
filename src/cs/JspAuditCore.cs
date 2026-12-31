@@ -497,11 +497,11 @@ namespace JspAudit
             StringBuilder b = new StringBuilder();
             while (true)
             {
-                if (i >= s.Length) { throw new FormatException("JSON の文字列が閉じていない"); }
+                if (i >= s.Length) { throw new FormatException("JSON の文字列が閉じていません"); }
                 char c = s[i++];
                 if (c == '"') { return b.ToString(); }
                 if (c != '\\') { b.Append(c); continue; }
-                if (i >= s.Length) { throw new FormatException("JSON の文字列が閉じていない"); }
+                if (i >= s.Length) { throw new FormatException("JSON の文字列が閉じていません"); }
                 c = s[i++];
                 switch (c)
                 {
@@ -2394,7 +2394,7 @@ namespace JspAudit
                 int end = pos + (int)len;
                 if (name == "Code")
                 {
-                    if (m.CodeLength.HasValue) { throw new ClassFormatException("Code 属性が 2 個ある: " + m.Name); }
+                    if (m.CodeLength.HasValue) { throw new ClassFormatException("Code 属性が 2 個あります: " + m.Name); }
                     ReadCode(m, end);
                 }
                 pos = end;
@@ -5631,7 +5631,7 @@ namespace JspAudit
                 {
                     // 二重に数えない。中身が違えば、別の世代が混ざっている
                     bool same = first.Record.Sha256 == r.Record.Sha256;
-                    Problem(r.Record.Name, Classifier.Unknown, "同じ名前の class が 2 か所にある（" + (same ? "内容は同じです" : "内容が違います。別の世代が混ざっている可能性があります") + "）。" + first.Full + " を使い、" + r.Full + " は使いません");
+                    Problem(r.Record.Name, Classifier.Unknown, "同じ名前の class が 2 か所にあります（" + (same ? "内容は同じです" : "内容が違います。別の世代が混ざっている可能性があります") + "）。" + first.Full + " を使い、" + r.Full + " は使いません");
                     r.Record = null;
                     continue;
                 }
@@ -5765,7 +5765,7 @@ namespace JspAudit
                         return x.IsTag && x.Container != "WAR" && ("/" + x.EntryPath == raw || Smap.SameButLost(raw, "/" + x.EntryPath)) && IsClassOfTag(owner, x);
                     });
                     if (tags.Count == 1) { basis = "SMAP の JAR 内パスとクラス名に一致（該当するタグファイルは 1 つだけ）"; return tags[0]; }
-                    if (tags.Count > 1) { candidates = string.Join(", ", tags.ConvertAll(delegate(SourceItem x) { return x.Key; }).ToArray()) + "（同じパスのタグファイルが複数の JAR にある。対応表で指定してください）"; }
+                    if (tags.Count > 1) { candidates = string.Join(", ", tags.ConvertAll(delegate(SourceItem x) { return x.Key; }).ToArray()) + "（同じパスのタグファイルが複数の JAR にあります。対応表で指定してください）"; }
                 }
             }
             if (candidates != null) { basis = "対応不明"; return null; }

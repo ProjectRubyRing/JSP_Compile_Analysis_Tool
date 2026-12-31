@@ -133,7 +133,7 @@ $u = Get-Unit $d 'existAny' '/inner/fragment.jsp'
 Add-Case 'F-partial' '内部クラスが欠けていれば部分測定とし、完全測定の通常判定を与えない' '部分測定/判定不可/True' "$($u.state)/$($u.level)/$($u.detail -like '*の .class がありません*')" $u.detail
 $u = @((Get-Lane $d 'existAny').units | Where-Object { $_.key -like '*near_002d95_jsp*' })[0]
 Add-Case 'F-corrupt' '壊れた class は解析失敗として残し、値を出さない' '未測定/解析失敗/True' "$($u.state)/$($u.classes[0].parseState)/$($null -eq $u.max)" $u.classes[0].parseError
-Add-Case 'F-duplicate' '同じ名前の class が 2 か所にあれば二重に数えず、その旨を記録' $true ([bool](@($d.problems | Where-Object { $_.message -like '*同じ名前の class が 2 か所にある（内容は同じ）*' }).Count))
+Add-Case 'F-duplicate' '同じ名前の class が 2 か所にあれば二重に数えず、その旨を記録' $true ([bool](@($d.problems | Where-Object { $_.message -like '*同じ名前の class が 2 か所にあります（内容は同じです）*' }).Count))
 
 }
 if ($Part -eq 'Mapping') {
