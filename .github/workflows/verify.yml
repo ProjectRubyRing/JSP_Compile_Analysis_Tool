@@ -3,12 +3,13 @@ on: { push: { branches: [ 'tmp/verify' ] } }
 permissions: { contents: read }
 env: { PYTHONUTF8: '1' }
 jobs:
-  basetests:
+  suite:
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { group: [ 'Unit, Compile, Passive-NoJdk, Passive-Input, Passive-Output, Bat, Excel, Zip', 'Existing-Provenance, Existing-Damaged, Existing-Mapping, Trap-Stuck, Trap-Cancel', 'Modes-Estimate, Modes-Zip', 'Gui' ] } }
     steps:
       - uses: actions/checkout@v4
-        with: { path: work, ref: main }
+        with: { path: work, ref: feature/review-bugs-wording-speed }
       - uses: actions/checkout@v4
         with: { path: ci }
       - name: run
@@ -16,11 +17,38 @@ jobs:
         run: |
           Set-Culture ja-JP; chcp 932 | Out-Null
           Copy-Item work D:\v\work -Recurse -Force
-          New-Item -ItemType Directory D:\v\tw, D:\v\res, D:\v\work\build\cache\fixtures | Out-Null
-          Copy-Item ci\ci\test-classes.jar D:\v\work\build\cache\fixtures
+          New-Item -ItemType Directory D:\v\tw, D:\v\res | Out-Null
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\build\Build.ps1 -Task DistZip *> D:\v\build.log
           "BUILD exit $LASTEXITCODE"
-          python ci\ci\patch.py D:\v\work
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ci\ci\tests.ps1 -Jdk $env:JAVA_HOME_21_X64 -Only
+          & ci\ci\fix.ps1 -Jdk $env:JAVA_HOME_21_X64 *>&1 | Tee-Object D:\v\fix.log | Select-String 'FIX|error|429' | Out-Host
+          python ci\ci\patch.py D:\v\work only-window
+          if ('${{ matrix.group }}' -eq 'Gui') { powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\tests\Test-Gui.ps1 -ToolRoot D:\v\work -ResultDir D:\v\res -JdkHome $env:JAVA_HOME_21_X64 -WorkRoot D:\v\tw -NoExcel *> D:\v\res\Gui.log }
+          else { powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& 'D:\v\work\tests\Run-Tests.ps1' -JdkHome '$env:JAVA_HOME_21_X64' -Offline -WorkRoot D:\v\tw -ResultDir D:\v\res -Group ${{ matrix.group }}" *> D:\v\tests.log }
+          "TESTS exit $LASTEXITCODE"
           python ci\ci\emit.py cases D:\v\res
+          python ci\ci\emit.py tar D:\v\res D:\v\fix.log
+          exit 0
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { wars: [ 'patterns,mappings,container,hostile,halt,main,long3', 'mid,steps,case_break,case_mix' ] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: base, ref: main }
+      - uses: actions/checkout@v4
+        with: { path: work, ref: feature/review-bugs-wording-speed }
+      - uses: actions/checkout@v4
+        with: { path: ci }
+      - name: run
+        shell: pwsh
+        run: |
+          Set-Culture ja-JP; chcp 932 | Out-Null
+          foreach ($t in 'base', 'work') { Copy-Item $t D:\v\$t -Recurse -Force }
+          & ci\ci\fix.ps1 -Jdk $env:JAVA_HOME_21_X64 *>&1 | Tee-Object D:\v\fix.log | Select-String 'FIX|error|429' | Out-Host
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& D:\v\work\tests\New-TestWar.ps1 -OutDir D:\v\wars -Name main, patterns, steps, hostile, container, mappings, halt"
+          python ci\ci\wars.py D:\v\wars
+          python ci\ci\cases.py D:\v\wars
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& ci\ci\cmp.ps1 -Mode Zip -Jdk '$env:JAVA_HOME_21_X64' -War ${{ matrix.wars }}"
+          foreach ($w in '${{ matrix.wars }}' -split ',') { python ci\ci\cmpjson.py base-$w work-$w 12 --num }
+          if (Test-Path D:\v\out\work-case_mix) { python ci\ci\emit.py tar D:\v\out\work-case_mix D:\v\out\work-case_break D:\v\out\work-case_mix.txt }
           exit 0

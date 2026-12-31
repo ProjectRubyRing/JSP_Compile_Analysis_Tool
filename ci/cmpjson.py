@@ -4,7 +4,7 @@ TXT=('reason','note','basis','stage','kind','resolution','detail','message','adv
 def load(n):
     f=sorted(glob.glob('D:/v/out/%s/*/data/result.json'%n))[-1]
     t=open(f,encoding='utf-8-sig').read()
-    t=re.sub(r'\d{8}[-_]\d{6}(-[0-9a-f]{6})?','<RUN>',t); t=t.replace('v\\\\base\\\\','v\\\\T\\\\').replace('v\\\\work\\\\','v\\\\T\\\\').replace('work-base','work-T').replace('work-work','work-T').replace(n,'<N>')
+    t=re.sub(r'\d{8}[-_]\d{6}(-[0-9a-f]{6})?','<RUN>',t); t=re.sub(r'@[0-9a-f]{5,8}\b','@H',t); t=t.replace('v\\\\base\\\\','v\\\\T\\\\').replace('v\\\\work\\\\','v\\\\T\\\\').replace('work-base','work-T').replace('work-work','work-T').replace(n,'<N>')
     return json.loads(t)
 def walk(a,b,p,out):
     if type(a)!=type(b): out.append((p,a,b)); return
