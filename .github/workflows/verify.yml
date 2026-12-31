@@ -3,7 +3,7 @@ on: { push: { branches: [ 'tmp/verify' ] } }
 permissions: { contents: read }
 env: { PYTHONUTF8: '1' }
 jobs:
-  samples:
+  gui:
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
@@ -16,13 +16,33 @@ jobs:
         run: |
           Set-Culture ja-JP; chcp 932 | Out-Null
           Copy-Item work D:\v\work -Recurse -Force
-          New-Item -ItemType Directory D:\v\wars, D:\v\work\build\cache\fixtures | Out-Null; Copy-Item ci\ci\test-classes.jar D:\v\work\build\cache\fixtures
+          New-Item -ItemType Directory D:\v\tw, D:\v\res, D:\v\work\build\cache\fixtures | Out-Null; Copy-Item ci\ci\test-classes.jar D:\v\work\build\cache\fixtures
+          python ci\ci\patch.py D:\v\work
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\tests\Test-Gui.ps1 -ToolRoot D:\v\work -ResultDir D:\v\res -JdkHome $env:JAVA_HOME_21_X64 -WorkRoot D:\v\tw -NoExcel *> D:\v\res\Gui.log
+          "GUI exit $LASTEXITCODE"
+          python ci\ci\emit.py cases D:\v\res
+          python ci\ci\emit.py tar D:\v\res D:\v\tw\shots
+          exit 0
+  long:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: base, ref: main }
+      - uses: actions/checkout@v4
+        with: { path: work, ref: feature/review-bugs-wording-speed }
+      - uses: actions/checkout@v4
+        with: { path: ci }
+      - name: run
+        shell: pwsh
+        run: |
+          Set-Culture ja-JP; chcp 932 | Out-Null
+          $k = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'; "LongPathsEnabled $((Get-ItemProperty $k).LongPathsEnabled)"; Set-ItemProperty $k LongPathsEnabled 0
+          foreach ($t in 'base', 'work') { Copy-Item $t D:\v\$t -Recurse -Force; New-Item -ItemType Directory D:\v\$t\build\cache\fixtures | Out-Null; Copy-Item ci\ci\test-classes.jar D:\v\$t\build\cache\fixtures }
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& D:\v\work\tests\New-TestWar.ps1 -OutDir D:\v\wars -Name main"
-          python ci\ci\cases.py D:\v\wars
-          foreach ($c in 'case_break', 'case_mix') {
-            powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\JspAudit.ps1 -Cli -War D:\v\wars\$c.war -TrustWar -Mode Estimate -Java $env:JAVA_HOME_21_X64 -OutDir D:\v\out\$c -WorkDir D:\v\w *> D:\v\$c.txt
-            "RUN $c exit $LASTEXITCODE"
-          }
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File D:\v\work\JspAudit.ps1 -Cli -CheckOnly -War D:\v\wars\case_mix.war -Mode Estimate -Java $env:JAVA_HOME_21_X64 *> D:\v\check.txt
-          python ci\ci\emit.py tar D:\v\out D:\v\case_break.txt D:\v\case_mix.txt D:\v\check.txt
+          python ci\ci\wars.py D:\v\wars
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "& ci\ci\cmp.ps1 -Jdk '$env:JAVA_HOME_21_X64' -War long2"
+          python ci\ci\cmpjson.py base-long2 work-long2 12 --num
+          Get-ChildItem D:\v\out\*-long2.txt | ForEach-Object { python -c "import sys;print(ascii(open(sys.argv[1],encoding='utf-8').read()[-6000:]))" $_.FullName }
+          cmd /c dir /s /b D:\v\work-base D:\v\work-work | Select-String lane_ | Select-Object -First 10 | ForEach-Object { $_.Line.Length }
           exit 0

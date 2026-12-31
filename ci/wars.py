@@ -20,3 +20,11 @@ for p in range(60):
         if k%max(1,lines//tags)==0: b.append('<c:if test="${param.a%d == \'%d\'}">条件 %d</c:if>\n'%(k,k,k))
     z.writestr('app/m%02d/page%03d.jsp'%(p%20,p),''.join(b))
 z.close()
+
+z=zipfile.ZipFile(OUT+'/long2.war','w',zipfile.ZIP_DEFLATED)
+z.writestr('WEB-INF/web.xml','<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.0"/>')
+P='<%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>\n'
+z.writestr('index.jsp',P+'<p>短い</p>')
+z.writestr('業務管理/受注処理/受注明細照会画面一覧.jsp',P+'<p>日本語</p>\n'*300)
+z.writestr('業務管理/受注処理/受注明細照会画面/帳票出力管理/月次集計処理/営業所別売上一覧/営業所別売上明細一覧表示画面/地域別商品別担当者別売上実績照会画面.jsp',P+'<p>長い</p>\n'*300)
+z.close()

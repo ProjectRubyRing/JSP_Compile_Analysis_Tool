@@ -23,3 +23,7 @@ def trap(t):
     t=t.replace("foreach ($l in 'old', 'new')","foreach ($l in 'estOld', 'estNew')").replace("engine_old.log","engine_estOld.log").replace("Get-Lane $d 'old'","Get-Lane $d 'estOld'")
     return t.replace("$($again.OldLane.Status)/$($again.NewLane.Status)","$($again.RefOldLane.Status)/$($again.RefNewLane.Status)")
 edit(root+'/tests/Test-Trap.ps1',trap)
+def gui(t):
+    t=re.sub(r"\$r = Drive '\u5b9f\u6e2c' @\{[^}]*\}","$r = Drive '\u5b9f\u6e2c' @{ Mode = '\u61b6\u6e2c\u30e2\u30fc\u30c9\uff08JDK \u3067\u63a8\u5b9a\uff09'; War = (Join-Path $in 'container.war') }",t)
+    return t.replace("Get-Unit $r.Data 'old' '/a.jsp'","Get-Unit $r.Data 'estOld' '/a.jsp'")
+edit(root+'/tests/Test-Gui.ps1',gui)
