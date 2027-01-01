@@ -35,7 +35,7 @@ function New-Precompiled {
     return $pre
 }
 
-# 回収を模すのは基準の class だけ。KeepWork で追加 7 条件の作業領域を保持する必要はない。
+# 回収を模すのは、変更前の設定の class だけ。設定を変えた 7 通りの作業データまで KeepWork で残す必要はない。
 $smapOff = Join-Path $WorkRoot 'smap-off.xml'
 [IO.File]::WriteAllText($smapOff, '<subsystem xmlns="urn:jboss:domain:undertow:14.0" default-servlet-container="default"><servlet-container name="default"><jsp-config smap="false"/></servlet-container></subsystem>')
 if ($Part -eq 'Mapping') { $noSmap = Begin @{ Java = $JdkHome; TrustWar = $true; KeepWork = $true; SkipSettingComparison = $true; NewConfig = $smapOff; OldConfig = $smapOff } }

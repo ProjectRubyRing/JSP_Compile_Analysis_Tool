@@ -12,7 +12,7 @@
       ear.war       中に WAR が入った EAR（誤って選んだ場合の試験用）
       container.war jboss-web.xml で servlet-container を指定した WAR（jsp-file と *.jsp の両方から届くページを含む）
       hang.war      コンパイル中に応答しなくなる JSP を含む WAR
-      mappings.war  jsp-file で指定した断片と、追加拡張子・コメント内の文字コード指定
+      mappings.war  jsp-file で指定した断片、追加拡張子・コメント内の文字コード指定、コンストラクターの上限超過
       halt.war      コンパイル中に JVM を終了させる JSP を含む WAR
 .EXAMPLE
     powershell.exe -NoProfile -File tests\New-TestWar.ps1 -OutDir C:\work\wars
@@ -426,6 +426,10 @@ foreach ($n in $Name) {
                 Add-Text $z 'WEB-INF/tags/implicit.tld' '<taglib xmlns="https://jakarta.ee/xml/ns/jakartaee" version="3.1"><tlib-version>1.0</tlib-version><short-name>t</short-name></taglib>'
                 Add-Text $z 'WEB-INF/tags/label.tag' '<span>label</span>'
                 foreach ($i in 1..4) { Add-Text $z "use-$i.jsp" "$Page`n$Tags`n<t:label/><t:label/>" }
+                # 両方のモードで、上限を超えたメソッドの名前と、クラス不足の分類をそろえる
+                Add-Text $z 'limit/table.jsp' ("$Page`n<%! int[] TABLE = {" + (Get-Repeat "1000, 2000, 3000, 4000,`n" 3000) + "0}; %>`n<%= TABLE.length %>`n")
+                Add-Text $z 'limit/tags.jsp' ("$Page$Core`n" + (Get-IfTags 500))
+                Add-Text $z 'error/no-type.jsp' "$Page`n<% Nope x = null; %>`n<%= x %>`n"
             }
         }
         'hang' { New-TrapWar $file 'sleep' }

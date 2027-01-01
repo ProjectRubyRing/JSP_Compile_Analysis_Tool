@@ -89,7 +89,10 @@ function Start-Audit([hashtable]$Arguments, [string]$ToolRoot) {
         if ($Arguments[$k] -is [bool]) { if ($Arguments[$k]) { [void]$list.Add("-$k") } }
         else { [void]$list.Add("-$k"); [void]$list.Add("`"$($Arguments[$k])`"") }
     }
-    New-Object JspAuditTest.CliRun("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", ($list -join ' '), [Math]::Max(2, [int]([Environment]::ProcessorCount / 2)))
+    # 1 回の調査は 1 GB ほど使う。空きメモリーを超えて同時に動かすと、ページファイルが膨らみ、かえって遅くなる
+    $free = (Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).FreePhysicalMemory
+    $slots = [Math]::Min([int]([Environment]::ProcessorCount / 2), $(if ($free) { [int][Math]::Floor($free / 1MB) } else { 2 }))
+    New-Object JspAuditTest.CliRun("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", ($list -join ' '), [Math]::Max(2, $slots))
 }
 
 function Wait-Audit($Run) {

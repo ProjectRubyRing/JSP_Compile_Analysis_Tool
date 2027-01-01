@@ -13,17 +13,17 @@ namespace JspAudit
     {
         public static readonly string[] Marks = { "①", "②", "③" };
         public static readonly string[] Names = { "mapped-file", "generate-strings-as-char-arrays", "tag-pooling" };
-        /// <summary>報告書に載せる、設定 1 つずつの説明。</summary>
+        /// <summary>報告書に載せる、設定 1 つずつの働き。</summary>
         public static readonly string[] Meanings = {
-            "連続する HTML などを複数行まとめて出力します。行ごとの書き出しが減ると、メソッドが短くなります。",
-            "固定の文字列を文字配列（char[]）にしてまとめて出力します。配列の初期化や参照で長くなる場合もあります。",
-            "タグをプールから取得・返却する処理を、個別に生成・解放する処理に変えます。タグの種類や版によって増減します。"
+            "HTML などの固定文を、複数行まとめて書き出す",
+            "HTML などの固定文を、文字配列に置いて書き出す",
+            "カスタムタグを使い回さず、毎回作って破棄する"
         };
-        /// <summary>01 の狭い欄に 1 行で収まる説明。</summary>
-        public static readonly string[] ShortMeanings = {
-            "連続する HTML を複数行まとめて出力し、書き出しの回数を減らします。",
-            "固定の文字列を文字配列にまとめます。配列の初期化や参照も必要です。",
-            "タグを個別に生成・解放します。種類や版によって長くなることもあります。"
+        /// <summary>メソッド長への影響。</summary>
+        public static readonly string[] Influences = {
+            "1 行ずつ書き出す命令が減り、メソッドが短くなります。",
+            "書き出す命令が減り、メソッドが短くなります。代わりに、配列を作る初期化処理（<clinit>）が長くなります。",
+            "タグの種類と版によって、メソッドが短くなる場合と長くなる場合があります。"
         };
         private static readonly bool[] Values = { false, true, false };
         public static readonly JspVariant[] All = {
@@ -45,21 +45,41 @@ namespace JspAudit
             }
         }
 
+        /// <summary>この設定を変えたときの値。</summary>
+        public static bool Value(int i) { return Values[i]; }
+
         /// <summary>「mapped-file=false」。</summary>
         public static string Assignment(int i) { return Names[i] + "=" + (Values[i] ? "true" : "false"); }
 
         public bool Has(int i) { return (Mask & (1 << i)) != 0; }
 
-        /// <summary>「① mapped-file=false と ③ tag-pooling=false」。設定を変えないときは「変更なし」。</summary>
+        /// <summary>「① mapped-file=false と ③ tag-pooling=false」。</summary>
         public string Words(string separator)
         {
             List<string> parts = new List<string>();
             for (int i = 0; i < Names.Length; i++) { if (Has(i)) { parts.Add(Marks[i] + " " + Assignment(i)); } }
-            return parts.Count == 0 ? "変更なし" : string.Join(separator, parts.ToArray());
+            return parts.Count == 0 ? Before : string.Join(separator, parts.ToArray());
         }
 
-        /// <summary>報告書の見出し。JSON の variant は「基準」のままにする。</summary>
-        public string Heading { get { return Mask == 0 ? "変更なし" : Label; } }
+        /// <summary>設定を変えていない状態の、報告書での呼び方。JSON の variant は「基準」のままにする。</summary>
+        public const string Before = "変更前";
+
+        /// <summary>「①」「①と②」「①と②と③」。</summary>
+        public string Joined
+        {
+            get
+            {
+                List<string> parts = new List<string>();
+                for (int i = 0; i < Names.Length; i++) { if (Has(i)) { parts.Add(Marks[i]); } }
+                return string.Join("と", parts.ToArray());
+            }
+        }
+
+        /// <summary>報告書の見出し。「変更前」「①だけ」「①と②」「①②③」。</summary>
+        public string Heading { get { return Mask == 0 ? Before : Overrides.Count == 1 ? Label + "だけ" : Overrides.Count == 2 ? Joined : Label; } }
+
+        /// <summary>JSON の呼び方（「基準」「①②」）から、報告書の見出しを得る。</summary>
+        public static string HeadingOf(string label) { return Array.Find(All, delegate(JspVariant v) { return v.Label == label; }).Heading; }
 
         /// <summary>設定ファイルや製品既定で、すでに指定の値になっている属性。値を読めなければ null。</summary>
         internal static int? MaskOf(List<Setting> settings)
@@ -86,31 +106,37 @@ namespace JspAudit
             return Array.Find(All, delegate(JspVariant v) { return v.Mask == mask; });
         }
 
-        public string Commands(string container)
+        public string Commands(string container) { return Commands(container, null); }
+
+        /// <param name="profile">domain.xml のプロファイル名。standalone.xml のときは null。</param>
+        public string Commands(string container, string profile)
         {
-            // WAR や設定ファイルに含まれる任意の文字列を、コピーして実行するコマンドに埋め込まない。
-            if (!Regex.IsMatch(container, @"\A[A-Za-z0-9_.-]+\z")) { container = "<対象のコンテナー名>"; }
+            string at = (string.IsNullOrEmpty(profile) ? "" : "/profile=" + Name(profile, "<対象のプロファイル名>"))
+                + "/subsystem=undertow/servlet-container=" + Name(container, "<対象のコンテナー名>") + "/setting=jsp:write-attribute(name=";
             List<string> lines = new List<string>();
             foreach (string name in Names)
             {
                 string value;
-                if (Overrides.TryGetValue(name, out value))
-                {
-                    lines.Add("/subsystem=undertow/servlet-container=" + container + "/setting=jsp:write-attribute(name=" + name + ", value=" + value + ")");
-                }
+                if (Overrides.TryGetValue(name, out value)) { lines.Add(at + name + ", value=" + value + ")"); }
             }
             return string.Join("\n", lines.ToArray());
         }
+
+        /// <summary>変更した設定を反映するコマンド。ドメインモードでは、全サーバーを再読み込みする。</summary>
+        public static string Reload(string profile) { return string.IsNullOrEmpty(profile) ? ":reload" : ":reload-servers"; }
+
+        /// <summary>WAR や設定ファイルに含まれる任意の文字列を、コピーして実行するコマンドに埋め込まない。</summary>
+        private static string Name(string name, string otherwise) { return Regex.IsMatch(name ?? "", @"\A[A-Za-z0-9_.-]+\z") ? name : otherwise; }
 
         internal Lane CreateLane(Lane basis)
         {
             // 読取り専用の入力だけを共有し、JVM・出力先・実効値・診断・タグの計測結果を分離する。
             Lane trial = new Lane {
                 Id = basis.Id + "-" + Mask, Title = basis.Title + " " + Label, Kind = basis.Kind, Side = basis.Side,
-                Requested = true, IsTrial = true, JavaExe = basis.JavaExe, BootJar = basis.BootJar, HelperDir = basis.HelperDir,
+                Requested = true, IsTrial = true, Variant = Label, JavaExe = basis.JavaExe, BootJar = basis.BootJar, HelperDir = basis.HelperDir,
                 EstimatorJar = basis.EstimatorJar, EstimateDir = basis.EstimateDir, EstimateCache = basis.EstimateCache,
                 EstimateAs = basis.EstimateAs, ModuleRoots = basis.ModuleRoots, ExtraJars = basis.ExtraJars,
-                ExtraModules = basis.ExtraModules, SystemProperties = basis.SystemProperties, Container = basis.Container
+                ExtraModules = basis.ExtraModules, SystemProperties = basis.SystemProperties, Container = basis.Container, Profile = basis.Profile
             };
             foreach (Setting s in basis.Settings)
             {
@@ -300,11 +326,11 @@ namespace JspAudit
         {
             if (basis == null) { return "変更前の結果がないため、増減は分かりません。"; }
             if (r.JspFileOnly) { return "web.xml の jsp-file 専用のため、①②③は適用されません。"; }
-            if (!r.Compiled.HasValue) { return "設定後は未測定です。" + r.Detail; }
-            if (trial.SameAs == JspVariant.All[0].Label) { return "変更前から設定済みのため、変更前の結果を再利用しました。"; }
+            if (!r.Compiled.HasValue) { return "変更後は未測定です。" + r.Detail; }
+            if (trial.SameAs == JspVariant.All[0].Label) { return "変更前から同じ設定のため、長さは変わりません。"; }
             if (!r.Complete)
             {
-                return "設定後は" + Result(r) + "です。" + (r.FailedTag == null ? "" : "参照先の " + r.FailedTag + " が失敗しました。")
+                return "変更後は" + Result(r) + "です。" + (r.FailedTag == null ? "" : "参照先の " + r.FailedTag + " が失敗しました。")
                     + (r.EstimatedOverLimit.HasValue ? "超過したメソッドの推定値です。" : "") + "増減は計算できません。";
             }
             if (!basis.Complete)
@@ -312,7 +338,7 @@ namespace JspAudit
                 string cause = basis.FailedTag != null ? "参照先の " + basis.FailedTag + " が失敗" : Result(basis);
                 string why = basis.EstimatedOverLimit.HasValue ? "変更前は上限超過時の推定値のため、差は計算していません。"
                     : "変更前の長さを確定できないため、削減量は不明です。";
-                return "変更前は" + cause + "。設定後は成功し、最長は " + Method(r) + " です。" + why;
+                return "変更前は" + cause + "。変更後は成功し、最長は " + Method(r) + " です。" + why;
             }
             string method = Method(r);
             long diff = r.Max.Value - basis.Max.Value;
@@ -336,7 +362,7 @@ namespace JspAudit
             {
                 text += "ページ本体（_jspService）は " + Change(r.DiffService.Value) + "。";
             }
-            if (trial.SameAs != null) { text += "設定値が " + trial.SameAs + " と同じため、その結果を再利用しました。"; }
+            if (trial.SameAs != null) { text += "設定値が「" + JspVariant.HeadingOf(trial.SameAs) + "」と同じになるため、その結果を載せています。"; }
             return text;
         }
 
@@ -354,7 +380,7 @@ namespace JspAudit
             }
             if (i == 0 && a.ArrayWrites > 0 && a.ArrayWrites == b.ArrayWrites && a.Writes == b.Writes)
             {
-                return "②で既に文字配列にまとめているため、①を加えても書き出しは " + N(b.Writes) + " か所のままです。";
+                return "②ですでに文字配列にまとめているため、①を加えても書き出しは " + N(b.Writes) + " か所のままです。";
             }
             if (i == 1 && b.ArrayWrites == 0) { return "文字配列を使った書き出しは見つかりません。"; }
             if (a.Writes == b.Writes)
@@ -370,11 +396,11 @@ namespace JspAudit
         {
             SettingResult before = previous.Find(r.Key);
             string mark = JspVariant.Marks[i];
-            string title = previous.Variant.Mask == 0 ? mark : previous.Variant.Label + " に " + mark + " を追加";
+            string title = previous.Variant.Mask == 0 ? mark + "だけ" : previous.Variant.Joined + "に" + mark + "を追加";
             if (before == null || !before.Compiled.HasValue || !r.Compiled.HasValue) { return title + "　未測定の条件があり、比較できません。"; }
             if (!before.Effective.HasValue || !r.Effective.HasValue) { return title + "　実際に使われた設定値を確認できません。"; }
             int bit = 1 << i;
-            if (before.Effective == r.Effective && (before.Effective.Value & bit) != 0) { return title + "　既に設定済みです。"; }
+            if (before.Effective == r.Effective && (before.Effective.Value & bit) != 0) { return title + "　変更前から設定済みです。"; }
             if (before.Effective == r.Effective || (before.Effective.Value | bit) != r.Effective)
             {
                 return title + "　実際の設定値が指定と異なるため、効果を判定できません。";
@@ -449,7 +475,7 @@ namespace JspAudit
             Reason = trial.StatusReason;
             LogPath = trial.LogPath;
             Warnings = trial.Warnings;
-            Commands = variant.Commands(basis.Container);
+            Commands = variant.Commands(basis.Container, basis.Profile);
             foreach (UnitResult u in trial.Units.Values)
             {
                 UnitResult original = basis.Find(u.Key);
@@ -485,7 +511,7 @@ namespace JspAudit
             Reason = same.Reason;
             LogPath = same.LogPath;
             Warnings = same.Warnings;
-            Commands = variant.Commands(basis.Container);
+            Commands = variant.Commands(basis.Container, basis.Profile);
             foreach (SettingResult r in same.Units.Values) { Units.Add(r.Key, new SettingResult(r, same.Variant.Mask == 0)); }
             Pages = same.Pages;
             Succeeded = same.Succeeded;
@@ -525,14 +551,15 @@ namespace JspAudit
                 && r.Effective != basis.Effective && r.Effective == (basis.Effective.Value | trial.Variant.Mask);
         }
 
-        // 11 では、この JSP 単独の最適な設定よりも WAR 全体に勧める設定を優先することがある。
-        internal string AdviceFor(SettingTrial choice)
+        /// <summary>
+        /// この対象を成功させる組み合わせのうち、これ以上減らせないもの。①だけで成功するなら、①を含むほかの組み合わせは挙げない。
+        /// </summary>
+        internal static List<JspVariant> Least(Lane lane, string key)
         {
-            if (choice == null) { return Advice; }
-            return (Lane.Kind == JspAudit.Lane.Estimate ? "推定では成功します。対象版の ZIP で実測してから適用してください。" : "この設定で成功することを実測しました。")
-                + (choice.Regressions > 0 ? "ただし、いま成功している別の JSP が " + choice.Regressions + " 件失敗します。" : "")
-                + "適用前に、ほかの JSP の動作と性能も確認してください。"
-                + (Failure.Source != null && Failure.Source.AlsoJspFile != null ? "web.xml の jsp-file から使う経路には設定が効かず、失敗が残ります。" : "");
+            List<JspVariant> good = new List<JspVariant>();
+            SettingResult basis = lane.Trials.Count == 0 ? null : lane.Trials[0].Find(key);
+            foreach (SettingTrial t in lane.Trials) { if (Fixes(t, basis, t.Find(key))) { good.Add(t.Variant); } }
+            return good.FindAll(delegate(JspVariant v) { return !good.Exists(delegate(JspVariant x) { return x != v && (x.Mask & v.Mask) == x.Mask; }); });
         }
 
         internal SettingRemedy(Lane lane, UnitResult failure)
@@ -556,12 +583,15 @@ namespace JspAudit
             }
             if (Best != null)
             {
-                Advice = AdviceFor(Best);
+                Advice = (lane.Kind == JspAudit.Lane.Estimate ? "推定では成功します。対象版の ZIP で実測してから適用してください。" : "この設定で成功することを実測しました。")
+                    + (Best.Regressions > 0 ? "ただし、変更前は成功している別の JSP が " + Best.Regressions + " 件失敗します。" : "")
+                    + "適用前に、ほかの JSP の動作と性能も確認してください。"
+                    + (failure.Source != null && failure.Source.AlsoJspFile != null ? "web.xml の jsp-file から使う経路には設定が効かず、失敗が残ります。" : "");
                 return;
             }
             Diagnostic d = failure.Diagnostics.Find(delegate(Diagnostic x) { return x.Category == Classifier.MethodTooLong; });
             if (d == null && failure.Diagnostics.Count > 0) { d = failure.Diagnostics[0]; }
-            string reason = lane.Trials.Count == 0 ? "設定ごとの比較をしていません。"
+            string reason = lane.Trials.Count == 0 ? "設定を変えた測定をしていません。"
                 : failure.Source != null && failure.Source.JspFileServlet != null ? "web.xml の jsp-file 専用のページなので、サーバーの JSP 設定は効きません。"
                 : failed == JspVariant.All.Length - 1 ? "7 通りのどの設定でも失敗しました。"
                 : "成功を確認できた設定はありません（測定できなかった設定があります）。";
@@ -579,8 +609,10 @@ namespace JspAudit
         public int Left;
         /// <summary>基準で成功し、この条件で失敗する対象。</summary>
         public readonly List<string> Broken = new List<string>();
-        /// <summary>この条件の結果を得られなかった件数。成功とも失敗とも数えない。</summary>
+        /// <summary>変更前の結果はあるが、この条件の結果を得られなかった件数。成功とも失敗とも数えない。</summary>
         public int Unknown;
+        /// <summary>この条件でコンパイルに成功した件数。</summary>
+        public int Succeeded;
         /// <summary>この条件で成功した中で、上限に最も近い対象。</summary>
         public SettingResult Tightest;
 
@@ -623,7 +655,7 @@ namespace JspAudit
         /// <summary>Best と同じだけ問題を解消する条件のうち、上限までの余裕が最も大きいもの。</summary>
         public readonly SettingOutcome Widest;
         public readonly int Compiled;
-        /// <summary>基準の結果を得られなかった件数。0 でなければ「全件」とは言えない。</summary>
+        /// <summary>変更前の結果を得られなかった件数。設定を変えた効果は分からないため、条件ごとの件数には含めず、別に示す。</summary>
         public readonly int Unmeasured;
 
         public SettingSummary(Lane lane)
@@ -662,8 +694,8 @@ namespace JspAudit
                 {
                     SettingResult r = t.Find(u.Key);
                     bool before = u.State == State.Measured || u.State == State.Partial;
-                    if (u.State == State.NotMeasured) { o.Unknown++; }
-                    else if (targets.Contains(u.Key))
+                    if (r != null && r.Compiled == true) { o.Succeeded++; }
+                    if (targets.Contains(u.Key))
                     {
                         if (t.Variant.Mask != 0 && SettingRemedy.Fixes(t, basis.Find(u.Key), r)) { o.Fixed++; }
                         else if (r != null && r.Compiled == false) { o.Left++; }
@@ -690,7 +722,8 @@ namespace JspAudit
             {
                 if (Best != null && o.Trial.Variant.Mask != 0 && o.Remaining == Best.Remaining && o.Broken.Count == Best.Broken.Count && o.Unknown == Best.Unknown && (Widest == null || Room(o) > Room(Widest))) { Widest = o; }
             }
-            Verdict = Targets.Count == 0 ? (Others.Count + Outside.Count == 0 ? NoFailure : Unrelated) : Minimal.Count > 0 ? All : Targets.Count > Never.Count + Undecided.Count ? Some : None;
+            Verdict = Targets.Count == 0 ? (Others.Count + Outside.Count == 0 ? NoFailure : Unrelated)
+                : Minimal.Count > 0 ? All : Targets.Count > Never.Count + Undecided.Count ? Some : None;
         }
 
         private static bool Better(SettingOutcome a, SettingOutcome b)

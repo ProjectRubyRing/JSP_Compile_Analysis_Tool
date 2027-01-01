@@ -17,8 +17,9 @@ $zips = Get-FixtureZips
 foreach ($mode in 'Estimate', 'Zip') {
     $a = @{ War = (Join-Path $wars 'main.war'); OutDir = (Join-Path $WorkRoot 'out-excel'); WorkDir = (Join-Path $WorkRoot 'work-excel'); Java = $JdkHome; TrustWar = $true; Mode = $mode }
     if ($mode -eq 'Zip') { $a += $zips }
-    $books[$mode] = (Invoke-Audit $a $ToolRoot).Info.excel
+    $run[$mode] = Start-Audit $a $ToolRoot
 }
+foreach ($mode in 'Estimate', 'Zip') { $books[$mode] = (Wait-Audit $run[$mode]).Info.excel }
 $books['コンパイルなし（棚卸しのみ）'] = (Wait-Audit $run.main).Info.excel
 $books['壊れた WAR'] = (Wait-Audit $run.broken).Info.excel
 $books['JSP がない WAR'] = (Wait-Audit $run.empty).Info.excel

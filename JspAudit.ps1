@@ -58,7 +58,7 @@ param(
     [int]$TimeoutSeconds = 300,
     [switch]$KeepWork,
     [switch]$SaveJava,
-    # 基準だけを測定し、設定別の再コンパイルを省く
+    # 変更前の設定だけを測定し、JSP 設定を変えた 7 通りの測定を省く
     [switch]$SkipSettingComparison,
     # 環境チェックだけを行う
     [switch]$CheckOnly,

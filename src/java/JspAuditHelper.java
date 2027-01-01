@@ -9,6 +9,7 @@
  *   Session          jspaudit-engine.jar  Undertow の ServletContext と、JSP の実行環境
  *   AuditCompiler    jspaudit-engine.jar  Jastow の JDTCompiler を継承した観測用コンパイラ
  *   UnitRecord       jspaudit-engine.jar  1 ページ・1 タグ分の記録
+ *   Reuse            jspaudit-engine.jar  生成された Java が、前の条件と同じページを見つける
  *   PageTree         jspaudit-engine.jar  構文木から、取込関係と使われたタグを読む
  *   Evidence         jspaudit-engine.jar  読み込んだ JAR・版・設定の証跡
  *   EcjMessages      jspaudit-engine.jar  ECJ の診断メッセージ
@@ -399,15 +400,36 @@ final class ModuleLauncher {
 // Engine（jspaudit-engine.jar）: 翻訳エンジンの入口。job の指定を読み、ページごとに翻訳・コンパイルする
 // ================================================================================================
 
-/** job で指定された JSP を 1 件ずつ翻訳・コンパイルし、結果をイベントとして出力する。 */
+/**
+ * job で指定された JSP を 1 件ずつ翻訳・コンパイルし、結果をイベントとして出力する。
+ *
+ * <p>JSP 設定だけが違う条件（lane）は、同じ JVM で処理する。条件ごとに別の ServletContext と出力先を使う。</p>
+ */
 final class Engine {
+
+    /** 1 つの条件。 */
+    private static final class Lane {
+        final String id;
+        /** 出力先のフォルダー名。条件が 1 つだけなら null。 */
+        final String folder;
+        final Map<String, String> init = new LinkedHashMap<>();
+
+        Lane(String id, String folder) {
+            this.id = id;
+            this.folder = folder;
+        }
+    }
 
     private final Map<String, List<String>> job;
     private final Events events;
     private final ClassLoader app;
     private final Function<String, ClassLoader> modules;
+    private final Map<String, Lane> lanes = new LinkedHashMap<>();
     /** 出力先フォルダーの通し番号。 */
     private int batches;
+    /** ServletContext の通し番号。 */
+    private int created;
+    private Reuse reuse;
 
     private Engine(Map<String, List<String>> job, PrintStream out, ClassLoader app, Function<String, ClassLoader> modules) {
         this.job = job;
@@ -446,96 +468,115 @@ final class Engine {
             "groups", describeGroups(web), "tlds", tlds.report(), "notes", web.notes, "problems", tlds.problems));
 
         EcjMessages ecj = new EcjMessages();
-        // jsp-file だけから届くページ。EAP はそのサーブレットへサーバーの JSP 設定を渡さないので、組を分ける
-        Map<String, List<String>> named = byServlet("named");
-        Map<String, List<String>> namedInit = byServlet("namedInit");
+        reuse = list("brief").isEmpty() ? null : new Reuse(list("earlier"));
+        for (String s : list("lane")) {
+            String id = s.split("\t", -1)[0];
+            lanes.put(id, new Lane(id, list("lane").size() == 1 ? null : String.valueOf(lanes.size())));
+        }
+        for (String s : list("init")) {
+            int tab = s.indexOf('\t');
+            put(lanes.get(s.substring(0, tab)).init, s.substring(tab + 1));
+        }
+        // jsp-file のサーブレット名（通常のページでは空） → ページ → そのページを処理する条件
+        Map<String, Map<String, List<Lane>>> work = new LinkedHashMap<>();
+        for (String s : list("unit")) {
+            String[] p = s.split("\t", 3);
+            work.computeIfAbsent(p[1], k -> new LinkedHashMap<>()).computeIfAbsent(p[2], k -> new ArrayList<>()).add(lanes.get(p[0]));
+        }
+        // jsp-file だけから届くページ。EAP はそのサーブレットへサーバーの JSP 設定を渡さないので、init-param だけを使う
+        Map<String, Map<String, String>> namedInit = new HashMap<>();
+        for (String s : list("namedInit")) {
+            int tab = s.indexOf('\t');
+            put(namedInit.computeIfAbsent(s.substring(0, tab), k -> new LinkedHashMap<>()), s.substring(tab + 1));
+        }
         AtomicInteger done = new AtomicInteger();
-        SessionFactory factory = (params, dir, number) ->
-            new Session(resources, web, tlds, params, dir, app, events, ecj, number);
-        compileAll(factory, null, list("init"), list("unit"), scratch, ecj.size(), done);
-        for (Map.Entry<String, List<String>> e : named.entrySet()) {
-            compileAll(factory, e.getKey(), namedInit.getOrDefault(e.getKey(), List.of()), e.getValue(), scratch, ecj.size(), done);
+        for (Map.Entry<String, Map<String, List<Lane>>> e : work.entrySet()) {
+            String servlet = e.getKey().isEmpty() ? null : e.getKey();
+            compileAll((lane, dir, number) -> {
+                Map<String, String> params = new LinkedHashMap<>(servlet == null ? lane.init : namedInit.getOrDefault(servlet, Map.of()));
+                params.put("scratchdir", dir.getPath());
+                params.put("checkInterval", "0");
+                return new Session(resources, web, tlds, params, dir, app, events, ecj, number, lane.id, reuse);
+            }, servlet, e.getValue(), scratch, ecj.size(), done);
         }
         events.emit(Events.map("ev", "end", "done", done.get()));
         return 0;
     }
 
     private interface SessionFactory {
-        Session create(Map<String, String> params, File dir, int number) throws Exception;
+        Session create(Lane lane, File dir, int number) throws Exception;
     }
 
-    /** 同じ JSP 設定で翻訳する 1 組。servlet は jsp-file のサーブレット名で、通常のページでは null。 */
-    private void compileAll(SessionFactory factory, String servlet, List<String> init, List<String> units, File scratch,
-                            int templates, AtomicInteger done) throws Exception {
-        int threads = Math.max(1, Integer.parseInt(one("threads")));
-        List<String> pending = units;
-        for (boolean first = true; !pending.isEmpty(); first = false) {
-            batches++;
-            File dir = new File(scratch, "b" + batches);
-            if (!dir.isDirectory() && !dir.mkdirs()) {
-                throw new IllegalStateException("scratch dir: " + dir);
-            }
-            Map<String, String> params = new LinkedHashMap<>();
-            for (String s : init) {
-                int eq = s.indexOf('=');
-                params.put(s.substring(0, eq), s.substring(eq + 1));
-            }
-            params.put("scratchdir", dir.getPath());
-            params.put("checkInterval", "0");
-            Session session = factory.create(params, dir, batches);
-            if (first) {
-                events.emit(effective(servlet, session.options, session.tagHook(), templates));
-            }
-            pending = runBatch(session, pending, threads, done);
-        }
-    }
-
-    /** 「サーブレット名 TAB 値」の並びを、サーブレット名ごとにまとめる。 */
-    private Map<String, List<String>> byServlet(String key) {
-        Map<String, List<String>> out = new LinkedHashMap<>();
-        for (String s : list(key)) {
-            int tab = s.indexOf('\t');
-            out.computeIfAbsent(s.substring(0, tab), k -> new ArrayList<>()).add(s.substring(tab + 1));
-        }
-        return out;
+    private static void put(Map<String, String> params, String s) {
+        int eq = s.indexOf('=');
+        params.put(s.substring(0, eq), s.substring(eq + 1));
     }
 
     /**
-     * Windows では大小文字だけが違うクラス名は同じファイルになる。同じ出力先で衝突するページは
-     * 次の回（別の出力先）へ回し、その一覧を返す。
+     * 同じ種類のページを、条件ごとに処理する。servlet は jsp-file のサーブレット名で、通常のページでは null。
+     *
+     * <p>並列化はページ単位で行い、1 ページの全条件は 1 つのスレッドで順に処理する。前の条件と同じ Java になったかを
+     * その場で判断でき、条件が変わるたびに全ページの終了を待つこともない。</p>
+     *
+     * <p>Windows では大小文字だけが違うクラス名は同じファイルになる。同じ出力先で衝突するページは、次の回（別の出力先）へ回す。</p>
      */
-    private List<String> runBatch(Session session, List<String> units, int threads, AtomicInteger done) throws Exception {
-        List<String> deferred = new ArrayList<>();
-        Set<String> used = new HashSet<>();
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        List<Future<?>> futures = new ArrayList<>();
-        for (String uri : units) {
-            UnitRecord record;
-            try {
-                record = session.prepare(uri);
-                String name = record.context.getFQCN();
-                if (!used.add(name.toLowerCase(Locale.ENGLISH))) {
-                    deferred.add(uri);
+    private void compileAll(SessionFactory factory, String servlet, Map<String, List<Lane>> units, File scratch,
+                            int templates, AtomicInteger done) throws Exception {
+        int threads = Math.max(1, Integer.parseInt(one("threads")));
+        Map<String, List<Lane>> pending = units;
+        for (boolean first = true; !pending.isEmpty(); first = false) {
+            batches++;
+            Map<Lane, Session> sessions = new LinkedHashMap<>();
+            for (Lane lane : lanes.values()) {
+                if (pending.values().stream().noneMatch(l -> l.contains(lane))) {
                     continue;
                 }
-            } catch (Exception | LinkageError e) {
-                events.emit(Events.map("ev", "unit", "uri", uri, "key", uri, "ok", false, "phase", "init",
-                    "exception", e.toString(), "diags", List.of(Events.map("src", "error", "msg", e.toString()))));
-                done.incrementAndGet();
-                continue;
+                File dir = new File(lane.folder == null ? scratch : new File(scratch, lane.folder), "b" + batches);
+                if (!dir.isDirectory() && !dir.mkdirs()) {
+                    throw new IllegalStateException("scratch dir: " + dir);
+                }
+                Session session = factory.create(lane, dir, ++created);
+                sessions.put(lane, session);
+                if (first) {
+                    events.emit(effective(lane.id, servlet, session.options, session.tagHook(), templates));
+                }
             }
-            futures.add(pool.submit(() -> compile(record, done)));
+            Map<String, List<Lane>> deferred = new LinkedHashMap<>();
+            Map<Lane, Set<String>> used = new HashMap<>();
+            ExecutorService pool = Executors.newFixedThreadPool(threads);
+            List<Future<?>> futures = new ArrayList<>();
+            for (Map.Entry<String, List<Lane>> e : pending.entrySet()) {
+                String uri = e.getKey();
+                List<UnitRecord> records = new ArrayList<>();
+                for (Lane lane : e.getValue()) {
+                    try {
+                        UnitRecord record = sessions.get(lane).prepare(uri);
+                        if (used.computeIfAbsent(lane, k -> new HashSet<>()).add(record.context.getFQCN().toLowerCase(Locale.ENGLISH))) {
+                            records.add(record);
+                        } else {
+                            deferred.computeIfAbsent(uri, k -> new ArrayList<>()).add(lane);
+                        }
+                    } catch (Exception | LinkageError x) {
+                        events.emit(Events.map("ev", "unit", "lane", lane.id, "uri", uri, "key", uri, "ok", false, "phase", "init",
+                            "exception", x.toString(), "diags", List.of(Events.map("src", "error", "msg", x.toString()))));
+                        done.incrementAndGet();
+                    }
+                }
+                if (!records.isEmpty()) {
+                    futures.add(pool.submit(() -> records.forEach(r -> compile(r, done))));
+                }
+            }
+            pool.shutdown();
+            for (Future<?> f : futures) {
+                f.get();
+            }
+            pending = deferred;
         }
-        pool.shutdown();
-        for (Future<?> f : futures) {
-            f.get();
-        }
-        return deferred;
     }
 
     private void compile(UnitRecord record, AtomicInteger done) {
         Thread.currentThread().setContextClassLoader(app);
-        events.emit(Events.map("ev", "start", "uri", record.uri));
+        events.emit(Events.map("ev", "start", "lane", record.lane, "uri", record.uri));
         try {
             record.context.compile();
             if (!record.hooked) {
@@ -555,6 +596,9 @@ final class Engine {
             }
         }
         events.emit(record.toEvent());
+        if (reuse != null) {
+            reuse.add(record);
+        }
         done.incrementAndGet();
     }
 
@@ -571,8 +615,8 @@ final class Engine {
     }
 
     /** 初期化パラメーターを Jastow が解釈した後の、実際に効いている値。 */
-    private static Map<String, Object> effective(String servlet, EmbeddedServletOptions o, boolean tagHook, int templates) {
-        return Events.map("ev", "options", "servlet", servlet,
+    private static Map<String, Object> effective(String lane, String servlet, EmbeddedServletOptions o, boolean tagHook, int templates) {
+        return Events.map("ev", "options", "lane", lane, "servlet", servlet,
             "mapped-file", o.getMappedFile(), "trim-spaces", o.getTrimSpaces(),
             "generate-strings-as-char-arrays", o.genStringAsCharArray(),
             "optimize-scriptlets", o.isOptimizeJSPScriptlets(), "tag-pooling", o.isPoolingEnabled(),
@@ -616,12 +660,18 @@ final class Session {
     final EmbeddedServletOptions options;
     final JspRuntimeContext runtime;
     final ServletConfig config;
+    /** この ServletContext で処理する条件。 */
+    final String lane;
+    /** 前の条件の結果。明細が要る基準の測定では null。 */
+    final Reuse reuse;
     private final ServletContext context;
     private final Map<Throwable, String> failedTags = Collections.synchronizedMap(new IdentityHashMap<>());
     private final boolean tagHook;
 
     Session(WarResources resources, WebXml web, Tlds tlds, Map<String, String> initParams, File scratch,
-            ClassLoader app, Events events, EcjMessages ecj, int number) throws Exception {
+            ClassLoader app, Events events, EcjMessages ecj, int number, String lane, Reuse reuse) throws Exception {
+        this.lane = lane;
+        this.reuse = reuse;
         this.resources = resources;
         this.events = events;
         this.ecj = ecj;
@@ -705,7 +755,7 @@ final class Session {
         @Override
         public JspServletWrapper put(String key, JspServletWrapper wrapper) {
             if (wrapper.isTagFile()) {
-                attach(wrapper, new UnitRecord(wrapper.getJspUri(), key, true, wrapper.getJspEngineContext()));
+                attach(wrapper, new UnitRecord(lane, wrapper.getJspUri(), key, true, wrapper.getJspEngineContext()));
             }
             return super.put(key, wrapper);
         }
@@ -714,7 +764,7 @@ final class Session {
     /** ページ 1 件分のラッパーを作る。まだコンパイルはしない。 */
     UnitRecord prepare(String uri) {
         JspServletWrapper wrapper = new JspServletWrapper(config, options, uri, runtime);
-        UnitRecord record = new UnitRecord(uri, uri, false, wrapper.getJspEngineContext());
+        UnitRecord record = new UnitRecord(lane, uri, uri, false, wrapper.getJspEngineContext());
         attach(wrapper, record);
         runtime.addWrapper(uri, wrapper);
         return record;
@@ -751,6 +801,9 @@ final class Session {
 
     void tagFinished(UnitRecord record) {
         events.emit(record.toEvent());
+        if (reuse != null) {
+            reuse.add(record);
+        }
     }
 
     /** JSP サーブレットの初期化パラメーターだけを持つ ServletConfig。 */
@@ -831,7 +884,10 @@ final class AuditCompiler extends JDTCompiler {
         try {
             return super.generateJava();
         } finally {
-            readTree();
+            // 取込関係は設定を変えても同じなので、基準の測定だけで読む
+            if (session.reuse == null) {
+                readTree();
+            }
         }
     }
 
@@ -839,6 +895,17 @@ final class AuditCompiler extends JDTCompiler {
     protected void generateClass(String[] smap) throws JasperException, Exception {
         record.phase = "compile";
         record.saveSmap(smap);
+        if (session.reuse != null) {
+            Reuse.Past past = session.reuse.find(record);
+            if (past != null) {
+                record.same = past.lane;
+                if (past.errors != null) {
+                    this.errDispatcher.javacError(past.errors);
+                }
+                past.restore(record);
+                return;
+            }
+        }
         super.generateClass(smap);
         record.collectClasses();
     }
@@ -872,7 +939,10 @@ final class AuditCompiler extends JDTCompiler {
 
         @Override
         public void javacError(JavacErrorDetail[] details) throws JasperException {
-            record.javac(details, session.ecj);
+            record.errors = details;
+            if (record.same == null) {
+                record.javac(details, session.ecj);
+            }
             super.javacError(details);
         }
     }
@@ -890,10 +960,16 @@ final class UnitRecord {
         "^(/.*?) \\((?:JBWEB\\d+: )?\\D*?(\\d+)\\D+?(\\d+)\\) (.*)$", Pattern.DOTALL);
     private static final int TRACE_LIMIT = 12000;
 
+    final String lane;
     final String uri;
     final String key;
     final boolean tagFile;
     final JspCompilationContext context;
+    /** 生成された Java が同じだった、前の条件。コンパイルしたときは null。 */
+    String same;
+    /** 生成された Java と SMAP の内容を表す値。コンパイルに進まなければ null。 */
+    String digest;
+    JavacErrorDetail[] errors;
 
     String phase = "init";
     boolean ok;
@@ -911,7 +987,8 @@ final class UnitRecord {
     List<Map<String, Object>> includes = new ArrayList<>();
     List<Object> tags = new ArrayList<>();
 
-    UnitRecord(String uri, String key, boolean tagFile, JspCompilationContext context) {
+    UnitRecord(String lane, String uri, String key, boolean tagFile, JspCompilationContext context) {
+        this.lane = lane;
         this.uri = uri;
         this.key = key;
         this.tagFile = tagFile;
@@ -1015,9 +1092,12 @@ final class UnitRecord {
         } catch (Exception e) {
             // コンテキストの初期化に失敗したページでは名前が決まらない
         }
+        if (same != null) {
+            return Events.map("ev", tagFile ? "tag" : "unit", "lane", lane, "uri", uri, "key", key, "same", same, "java", java, "smap", smapFile, "ms", millis);
+        }
         return Events.map(
             "ev", tagFile ? "tag" : "unit",
-            "uri", uri, "key", key, "ok", ok, "phase", phase, "hooked", hooked,
+            "lane", lane, "uri", uri, "key", key, "ok", ok, "phase", phase, "hooked", hooked,
             "fqcn", fqcn, "java", java, "classFile", classFile,
             "classes", classes, "smapClasses", smapClasses, "smap", smapFile,
             "diags", diags, "exception", exception, "trace", trace, "failedTag", failedTag,
@@ -1026,6 +1106,116 @@ final class UnitRecord {
 
     private static String limit(String s, int max) {
         return s == null || s.length() <= max ? s : s.substring(0, max) + "\n...(truncated)";
+    }
+}
+
+// ================================================================================================
+// Reuse（jspaudit-engine.jar）: 生成された Java が、前の条件と同じページを見つける
+// ================================================================================================
+
+/**
+ * JSP 設定を変えても、生成される Java が同じになるページは多い（タグのないページの tag-pooling など）。
+ * 同じ Java からは同じ class ができるので、ECJ を呼ばずに前の条件の結果を使う。
+ */
+final class Reuse {
+
+    /** 前の条件での結果。 */
+    static final class Past {
+        final String lane;
+        /** コンパイルエラーだったときの診断。成功なら null。 */
+        final JavacErrorDetail[] errors;
+        /** タグファイルの class。これを使うページのコンパイルに要る。 */
+        private final Map<String, byte[]> classes;
+
+        Past(String lane, JavacErrorDetail[] errors, Map<String, byte[]> classes) {
+            this.lane = lane;
+            this.errors = errors;
+            this.classes = classes;
+        }
+
+        void restore(UnitRecord record) throws IOException {
+            for (Map.Entry<String, byte[]> e : classes.entrySet()) {
+                Files.write(Path.of(record.context.getOutputDir(), e.getKey()), e.getValue());
+            }
+        }
+    }
+
+    /** 「キー TAB 生成 Java の値」 → 結果。 */
+    private final Map<String, Past> past = new ConcurrentHashMap<>();
+    /** 別の JVM で先に測った条件の生成物。[条件, キー, Java, SMAP, タグの class…]。まだ読んでいないものだけを持つ。 */
+    private final Map<String, String[]> earlier = new ConcurrentHashMap<>();
+
+    Reuse(List<String> lines) {
+        for (String s : lines) {
+            String[] p = s.split("\t", -1);
+            earlier.put(p[1], p);
+        }
+    }
+
+    Past find(UnitRecord record) throws Exception {
+        record.digest = digest(Path.of(record.context.getServletJavaFileName()), record.smapFile == null ? null : Path.of(record.smapFile));
+        // 先に測った条件の生成物は、そのページに初めて当たったときに読む。読み終わるまで、同じキーのほかのスレッドは待つ
+        earlier.computeIfPresent(record.key, (key, p) -> {
+            try {
+                String digest = digest(Path.of(p[2]), p[3].isEmpty() ? null : Path.of(p[3]));
+                past.putIfAbsent(key + "\t" + digest, new Past(p[0], null, read(Arrays.asList(p).subList(4, p.length))));
+            } catch (IOException e) {
+                // 読めなければ、このページは普通にコンパイルする
+            }
+            return null;
+        });
+        return past.get(record.key + "\t" + record.digest);
+    }
+
+    /** 結果のイベントを出した後に呼ぶ。ほかの条件がこの結果を指すとき、親プロセスが必ず先に受け取っているようにするため。 */
+    void add(UnitRecord record) {
+        if (record.digest == null || record.same != null || !record.ok && record.errors == null) {
+            return;
+        }
+        try {
+            past.putIfAbsent(record.key + "\t" + record.digest, new Past(record.lane, record.ok ? null : record.errors, read(record.tagFile && record.ok ? record.classes : List.of())));
+        } catch (IOException e) {
+            // 読めなければ、次の条件で普通にコンパイルする
+        }
+    }
+
+    private static Map<String, byte[]> read(List<String> files) throws IOException {
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        for (String f : files) {
+            Path p = Path.of(f);
+            out.put(p.getFileName().toString(), Files.readAllBytes(p));
+        }
+        return out;
+    }
+
+    private static final byte[] STAMP = " * Generated at:".getBytes(StandardCharsets.US_ASCII);
+
+    /** 生成 Java と SMAP の内容の SHA-256。先頭のコメントにある生成日時の行は除く。 */
+    private static String digest(Path java, Path smap) throws IOException {
+        byte[] b = Files.readAllBytes(java);
+        int from = 0;
+        int to = 0;
+        for (int i = 0; i < Math.min(b.length, 2000) - STAMP.length; i++) {
+            if (Arrays.equals(b, i, i + STAMP.length, STAMP, 0, STAMP.length)) {
+                from = to = i;
+                while (to < b.length && b[to] != '\n') {
+                    to++;
+                }
+                break;
+            }
+        }
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            md.update(b, 0, from);
+            md.update(b, to, b.length - to);
+            md.update((byte) 0);
+            if (smap != null) {
+                md.update(Files.readAllBytes(smap));
+            }
+            return new java.math.BigInteger(1, md.digest()).toString(16);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException(e);
+        }
     }
 }
 

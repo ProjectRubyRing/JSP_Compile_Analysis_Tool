@@ -76,8 +76,8 @@ if ($Part -eq 'Estimate') {
     Add-Case 'H-over' '上限を超えた JSP には、推定の大きさを示す' $true ("$($over.detail)" -match '推定 6\d,\d{3} バイト') "$($over.detail)"
     Add-Case 'H-console' '画面の出力で、推定値であることを示す' $true ($main.Text -like '*憶測モードのメソッド長は推定値*') (($main.Text -split "\r?\n" | Where-Object { $_ -like "*憶測モードのメソッド長は推定値*" }) -join " ")
     $book = Read-Xlsx $main.Info.excel
-    $why = @(Get-Table $book['13_バイト数の増減理由'] '対象の JSP' | Where-Object { $_['版'] -eq '8.1.9' -and $_['対象の JSP'] -eq '/limit/over.jsp' -and $_['設定'] -eq '③' })[0]
-    Add-Case 'H-reason-over' '推定できた上限超過の長さは数値で載せ、測定成功時の差と混ぜない' 'True/True/True/False' "$($why['変更前'] -gt 65535)/$($why['設定後'] -gt 65535)/$($why['設定後の結果'] -like '推定*上限超過*')/$($why.ContainsKey('差'))"
+    $why = @(Get-Table $book['13_バイト数の増減理由'] '対象の JSP' | Where-Object { $_['版'] -eq '8.1.9' -and $_['対象の JSP'] -eq '/limit/over.jsp' -and $_['変えた設定'] -eq '③だけ' })[0]
+    Add-Case 'H-reason-over' '推定できた上限超過の長さは数値で載せ、測定成功時の差と混ぜない' 'True/True/True/False' "$($why['変更前'] -gt 65535)/$($why['変更後'] -gt 65535)/$($why['変更後の結果'] -like '推定*上限超過*')/$($why.ContainsKey('差'))"
     $advice = @($d.newVersionRemedies | Where-Object { $_.key -eq '/limit/over.jsp' })[0]
     Add-Case 'H-variants' '憶測モードでは全 16 条件を推定として記録し、成功した候補も実測を促す' '16/0/True' "$($d.settingTrials.Count)/$(@($d.settingTrials | Where-Object { $_.kind -ne '推定' }).Count)/$($advice.advice -like '*推定では成功*実測してから*')" $advice.advice
     $bad = @(foreach ($s in $book.Keys) { if (-not @($book[$s].Values | Where-Object { $_[0] -eq 's' -and $_[1] -like '*推定値*' }).Count) { $s } })
@@ -102,13 +102,14 @@ if ($Part -eq 'Zip') {
 
     # --- 正しい組合せ ---
     $war = Join-Path $wars 'main.war'; $work = Join-Path $WorkRoot '作業 (zip&class) 100%'
-    $zipRun = Begin @{ War = $war; Mode = 'Zip'; OldZip = $server; NewZip = $maven; NewManagerZip = $manager; WorkDir = $work } $ToolRoot
+    # 設定の比較は Compile で検査するので、比較の結果を使わない調査では省く
+    $zipRun = Begin @{ War = $war; Mode = 'Zip'; OldZip = $server; NewZip = $maven; NewManagerZip = $manager; WorkDir = $work; SkipSettingComparison = $true } $ToolRoot
     $r = Wait-Audit $zipRun; $d = $r.Data
     Add-Case 'I-run' '3 つの ZIP で両版を測定できる' "1/完了,完了" "$($r.Exit)/$((Get-Lane $d 'old').status),$((Get-Lane $d 'new').status)" $(if ($r.Info) { $r.Info.json } else { $r.Text })
     Add-Case 'I-version' 'zip の中身から版を判定する' '8.1.0,8.1.9' "$((Get-Lane $d 'old').eapVersion),$((Get-Lane $d 'new').eapVersion)"
     $outside = @(foreach ($l in 'old', 'new') { foreach ($c in (Get-Lane $d $l).engine.classes) { if ($c.ContainsKey('jar') -and -not $c.jar.StartsWith((Join-Path $work 'eap'), 'OrdinalIgnoreCase')) { $c.jar } } })
     Add-Case 'I-jars' '翻訳器・ECJ などは、zip から取り出したものだけを読み込む' '2.2.8.Final,2.2.10.Final/0' "$((Get-Lane $d 'old').engine.jastowVersion),$((Get-Lane $d 'new').engine.jastowVersion)/$($outside.Count)" ($outside -join ' ; ')
-    $again = Wait-Audit (Begin @{ War = $war; OldZip = $server; NewZip = $manager; NewManagerZip = $maven; WorkDir = $work } $ToolRoot)
+    $again = Wait-Audit (Begin @{ War = $war; OldZip = $server; NewZip = $manager; NewManagerZip = $maven; WorkDir = $work; SkipSettingComparison = $true } $ToolRoot)
     Add-Case 'I-auto' '測定方式を指定しなくても zip を渡せば zip モードになり、新版の 2 つの zip は順序が逆でもよい' '完了,完了' "$((Get-Lane $again.Data 'old').status),$((Get-Lane $again.Data 'new').status)" $again.Info.json
     Add-Case 'I-cache' '同じ zip は、前に展開したものを使う' 2 @(Get-ChildItem -LiteralPath (Join-Path $work 'eap') -Directory).Count
     foreach ($x in @(@('old', 'old'), @('new', 'new'))) {

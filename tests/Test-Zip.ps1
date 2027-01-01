@@ -71,7 +71,7 @@ foreach ($log in Get-ChildItem -LiteralPath (Join-Path $r.Info.output 'logs') -F
 }
 $talk = @($seen.Keys | Where-Object { $connections.ContainsKey($_) })
 # 終了済み JVM の PID は再利用される場合がある。起動数は各ログから数える。
-Add-Case 'A-zip-offline' "CLI と両版各 8 条件の JVM の TCP 接続を確認する（$samples 回採取）" '16/0' "$launches/$($talk.Count)"
+Add-Case 'A-zip-offline' "CLI と、両版の測定に使う 2 つの JVM（変更前の設定、設定を変えた 7 通り）が、TCP 接続を開かない（$samples 回採取）" '2/0' "$launches/$($talk.Count)"
 Add-Case 'A-zip-jdk' '推定プログラムを作業フォルダーに作る' 1 (@(Get-ChildItem -LiteralPath $work -Recurse -Filter 'jspaudit-estimator.jar').Count)
 Add-Case 'A-zip-readonly' '実行しても、展開したファイルは変わらず、増えない' "$count/0" "$(@(Get-ChildItem -LiteralPath $tool -Recurse -File).Count)/$(Test-Files)"
 $net = @(Get-ChildItem -LiteralPath (Join-Path $tool 'src'), (Join-Path $tool 'modules'), (Join-Path $tool 'JspAudit.ps1') -Recurse -File | Select-String -Pattern 'WebClient|HttpClient|WebRequest|TcpClient|java\.net\.(Socket|http|HttpURLConnection)|openConnection|Invoke-RestMethod' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })

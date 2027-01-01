@@ -10,7 +10,7 @@
  * このファイルは、測定のときに利用者の JDK でコンパイルする（JspAuditCore.cs の HelperBuilder）。job とイベントの書式は JspAuditHelper と同じ。
  *
  * このファイルの中の並び
- *   JspAuditEstimator  入口。job の読取り、並列実行、進捗イベント
+ *   JspAuditEstimator  入口。job の読取り、並列実行、同じ Java になった条件の結果の使い回し、進捗イベント
  *   Unit               1 ページ・1 タグファイルの翻訳からコンパイルまで
  *   War, WebXml, Xml   WAR の中身、web.xml の jsp-config、XML の読取り
  *   Taglibs            TLD、タグファイル、JSTL の定義
@@ -75,6 +75,7 @@ import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.BreakTree;
 import com.sun.source.tree.CaseTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
@@ -86,6 +87,7 @@ import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.StatementTree;
@@ -136,10 +138,48 @@ public final class JspAuditEstimator {
     Taglibs taglibs;
     ClassLoader loader;
     List<File> classPath;
-    /** 8.1.9 の書き方（カスタムタグの後始末を 2 か所に出力する）で組み立てるか。 */
-    boolean doubleCleanup;
-    /** タグファイル（key）→ 単独のコンパイル結果。 */
-    private final Map<String, Unit> tagUnits = new ConcurrentHashMap<>();
+    private final Map<String, Lane> lanes = new LinkedHashMap<>();
+    /** 「キー TAB 生成 Java の値」 → 前の条件での結果。条件が変わっても、同じ Java からは同じ class ができる。 */
+    private final Map<String, Past> past = new ConcurrentHashMap<>();
+    /** 別の JVM で先に測った条件の生成物。[条件, キー, Java, SMAP]。まだ読んでいないものだけを持つ。 */
+    private final Map<String, List<String[]>> earlier = new ConcurrentHashMap<>();
+    /** JSP に書かれたコードに型の間違いがないことを、どれかの条件で確かめたページとタグ。 */
+    private final Set<String> checked = ConcurrentHashMap.newKeySet();
+    /** 明細を求めず、前の条件と同じ結果なら、その条件の名前だけを返すか。 */
+    private boolean brief;
+
+    /** 1 つの条件（版と JSP 設定）。 */
+    static final class Lane {
+        final String id;
+        /** 出力先のフォルダー名。条件が 1 つだけなら null。 */
+        final String folder;
+        /** 8.1.9 の書き方（カスタムタグの後始末を 2 か所に出力する）で組み立てるか。 */
+        final boolean doubleCleanup;
+        final List<String> init = new ArrayList<>();
+        /** タグファイル（key）→ 単独のコンパイル結果。 */
+        final Map<String, Unit> tagUnits = new ConcurrentHashMap<>();
+
+        Lane(String id, String version, String folder) {
+            this.id = id;
+            this.folder = folder;
+            this.doubleCleanup = "8.1.9".equals(version);
+        }
+
+        File dir(File scratch) {
+            return folder == null ? scratch : new File(scratch, folder);
+        }
+    }
+
+    /** 前の条件での結果。別の JVM で測ったものなら unit は null（成功したものだけを使う）。 */
+    static final class Past {
+        final String lane;
+        final Unit unit;
+
+        Past(String lane, Unit unit) {
+            this.lane = lane;
+            this.unit = unit;
+        }
+    }
 
     private JspAuditEstimator(Map<String, List<String>> job, PrintStream events) {
         this.job = job;
@@ -183,7 +223,16 @@ public final class JspAuditEstimator {
             return 0;
         }
 
-        doubleCleanup = "8.1.9".equals(one("estimate"));
+        for (String s : list("lane")) {
+            String[] p = s.split("\t", -1);
+            lanes.put(p[0], new Lane(p[0], p[1], list("lane").size() == 1 ? null : String.valueOf(lanes.size())));
+        }
+        brief = !list("brief").isEmpty();
+        for (String s : list("earlier")) {
+            String[] p = s.split("\t", -1);
+            earlier.computeIfAbsent(p[1], k -> new ArrayList<>()).add(p);
+            checked.add(p[1]);
+        }
         war = new War(Path.of(one("resources")));
         web = new WebXml(war);
         List<URL> urls = new ArrayList<>();
@@ -192,9 +241,9 @@ public final class JspAuditEstimator {
             jars.add(new File(j));
         }
         // WAR に JSTL などの実物が入っていればそれを使い、無いものだけを代用品で補う。API は常に代用品が先
-        List<File> path = new ArrayList<>(List.of(new File(api, "api")));
+        List<File> path = new ArrayList<>(List.of(new File(api, "api.jar")));
         path.addAll(jars);
-        path.add(new File(api, "jstl"));
+        path.add(new File(api, "jstl.jar"));
         for (File f : path) {
             urls.add(f.toURI().toURL());
         }
@@ -204,35 +253,57 @@ public final class JspAuditEstimator {
         emit(map("ev", "webapp", "servletVersion", web.version(), "versionBasis", web.versionBasis, "metadataComplete", web.metadataComplete,
             "jspConfig", web.hasJspConfig, "groups", web.describe(), "tlds", taglibs.report(), "notes", web.notes, "problems", taglibs.problems));
 
-        File scratch = new File(one("scratch"));
-        int[] count = {0};
-        compileAll(null, list("init"), list("unit"), scratch, count);
-        Map<String, List<String>> named = byServlet("named");
-        Map<String, List<String>> init = byServlet("namedInit");
-        for (Map.Entry<String, List<String>> e : named.entrySet()) {
-            compileAll(e.getKey(), init.getOrDefault(e.getKey(), List.of()), e.getValue(), scratch, count);
+        for (String s : list("init")) {
+            int tab = s.indexOf('\t');
+            lanes.get(s.substring(0, tab)).init.add(s.substring(tab + 1));
         }
-        emit(map("ev", "end", "done", count[0]));
+        // jsp-file のサーブレット名（通常のページでは空） → ページ → そのページを処理する条件
+        Map<String, Map<String, List<Lane>>> work = new LinkedHashMap<>();
+        for (String s : list("unit")) {
+            String[] p = s.split("\t", 3);
+            work.computeIfAbsent(p[1], k -> new LinkedHashMap<>()).computeIfAbsent(p[2], k -> new ArrayList<>()).add(lanes.get(p[0]));
+        }
+        Map<String, List<String>> named = new HashMap<>();
+        for (String s : list("namedInit")) {
+            int tab = s.indexOf('\t');
+            named.computeIfAbsent(s.substring(0, tab), k -> new ArrayList<>()).add(s.substring(tab + 1));
+        }
+        File scratch = new File(one("scratch"));
+        int count = 0;
+        for (Map.Entry<String, Map<String, List<Lane>>> e : work.entrySet()) {
+            String servlet = e.getKey().isEmpty() ? null : e.getKey();
+            compileAll(servlet, named.getOrDefault(e.getKey(), List.of()), e.getValue(), scratch, servlet == null ? "p" : "n" + count);
+            count += e.getValue().size();
+        }
+        emit(map("ev", "end", "done", count));
         return 0;
     }
 
-    /** 同じ JSP 設定で処理する 1 組。Windows で同じファイル名になる（大小文字だけが違う）ページは、別の出力先に分ける。 */
-    private void compileAll(String servlet, List<String> init, List<String> uris, File scratch, int[] count) throws Exception {
-        if (uris.isEmpty()) {
-            return;
+    /**
+     * 同じ種類のページを、条件ごとに処理する。並列化はページ単位で行い、1 ページの全条件は 1 つのスレッドで順に処理する。
+     * Windows で同じファイル名になる（大小文字だけが違う）ページは、別の出力先に分ける。
+     */
+    private void compileAll(String servlet, List<String> init, Map<String, List<Lane>> uris, File scratch, String folder) throws Exception {
+        Map<Lane, Options> options = new HashMap<>();
+        for (Lane lane : lanes.values()) {
+            if (uris.values().stream().anyMatch(l -> l.contains(lane))) {
+                Options o = new Options(servlet == null ? lane.init : init);
+                options.put(lane, o);
+                emit(o.describe(lane.id, servlet));
+            }
         }
-        Options options = new Options(init);
-        emit(options.describe(servlet));
-        File base = new File(scratch, servlet == null ? "p" : "n" + count[0]);
         Map<String, Integer> used = new HashMap<>();
         ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Integer.parseInt(one("threads"))));
         List<Future<?>> futures = new ArrayList<>();
-        for (String uri : uris) {
-            Unit u = Unit.page(this, options, uri, null);
-            int n = used.merge(u.className.toLowerCase(Locale.ENGLISH), 1, Integer::sum);
-            u.dir = new File(base, "b" + n);
-            count[0]++;
-            futures.add(pool.submit(() -> compile(u)));
+        for (Map.Entry<String, List<Lane>> e : uris.entrySet()) {
+            List<Unit> units = new ArrayList<>();
+            for (Lane lane : e.getValue()) {
+                Unit u = Unit.page(this, lane, options.get(lane), e.getKey(), null);
+                int n = used.merge(lane.id + "\t" + u.className.toLowerCase(Locale.ENGLISH), 1, Integer::sum);
+                u.dir = new File(new File(lane.dir(scratch), folder), "b" + n);
+                units.add(u);
+            }
+            futures.add(pool.submit(() -> units.forEach(this::compile)));
         }
         pool.shutdown();
         for (Future<?> f : futures) {
@@ -241,19 +312,61 @@ public final class JspAuditEstimator {
     }
 
     private void compile(Unit u) {
-        emit(map("ev", "start", "uri", u.uri));
+        emit(map("ev", "start", "lane", u.lane.id, "uri", u.uri));
         u.compile();
         // 使っているタグファイルを（そこから使われるものも含めて）コンパイルし、失敗があれば、このページも失敗として扱う
         String failed = compileTags(u);
         if (failed != null && u.phase != null && !"init".equals(u.phase)) {
             u.failedTag = failed;
             u.ok = false;
-            Unit t = tagUnits.get(failed);
+            u.same = null;
+            Unit t = u.lane.tagUnits.get(failed);
             u.diags.clear();
             u.diags.addAll(t.diags);
             u.exception = t.exception;
         }
+        finish(u);
+    }
+
+    /** 結果を出し、後の条件で使えるように覚える。ほかの条件がこの結果を指すとき、親プロセスが必ず先に受け取っているよう、この順にする。 */
+    private void finish(Unit u) {
         emit(u.toEvent());
+        if (u.digest != null && u.same == null && u.failedTag == null) {
+            past.putIfAbsent(u.key() + "\t" + u.digest, new Past(u.lane.id, u));
+        }
+    }
+
+    /** 生成された Java と SMAP が同じだった、前の条件の結果。なければ null。 */
+    Past same(Unit u, String source, String smap) throws IOException {
+        // javac の版の指定も結果に効く
+        String options = u.options.source + "\t" + u.options.target;
+        u.digest = digest(source, smap, options);
+        // 先に測った条件の生成物は、そのページに初めて当たったときに読む。読み終わるまで、同じキーのほかのスレッドは待つ
+        earlier.computeIfPresent(u.key(), (key, list) -> {
+            for (String[] p : list) {
+                try {
+                    String digest = digest(Files.readString(Path.of(p[2])), p[3].isEmpty() ? null : Files.readString(Path.of(p[3])), options);
+                    past.putIfAbsent(key + "\t" + digest, new Past(p[0], null));
+                } catch (IOException e) {
+                    // 読めなければ、このページは普通にコンパイルする
+                }
+            }
+            return null;
+        });
+        return past.get(u.key() + "\t" + u.digest);
+    }
+
+    private static String digest(String source, String smap, String options) throws IOException {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            for (String s : new String[] {source, smap == null ? "" : smap, options}) {
+                md.update(s.getBytes(StandardCharsets.UTF_8));
+                md.update((byte) 0);
+            }
+            return new java.math.BigInteger(1, md.digest()).toString(16);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException(e);
+        }
     }
 
     private String compileTags(Unit u) {
@@ -265,7 +378,7 @@ public final class JspAuditEstimator {
             if (!seen.add(f.key)) {
                 continue;
             }
-            Unit t = tagUnits.computeIfAbsent(f.key, k -> Unit.tag(this, u.options, f, new File(new File(one("scratch")), "tags")));
+            Unit t = u.lane.tagUnits.computeIfAbsent(f.key, k -> Unit.tag(this, u.lane, u.options, f, new File(u.lane.dir(new File(one("scratch"))), "tags")));
             t.compileOnce(this);
             if (!t.ok && failed == null) {
                 failed = f.key;
@@ -310,15 +423,6 @@ public final class JspAuditEstimator {
             throw new IllegalArgumentException("job: " + key + " must appear exactly once");
         }
         return v.get(0);
-    }
-
-    private Map<String, List<String>> byServlet(String key) {
-        Map<String, List<String>> out = new LinkedHashMap<>();
-        for (String s : list(key)) {
-            int tab = s.indexOf('\t');
-            out.computeIfAbsent(s.substring(0, tab), k -> new ArrayList<>()).add(s.substring(tab + 1));
-        }
-        return out;
     }
 
     static Map<String, Object> map(Object... kv) {
@@ -506,8 +610,8 @@ public final class JspAuditEstimator {
             return v == null ? otherwise : v.equalsIgnoreCase("true");
         }
 
-        Map<String, Object> describe(String servlet) {
-            return map("ev", "options", "servlet", servlet, "mapped-file", mappedFile, "trim-spaces", trimSpaces, "generate-strings-as-char-arrays", charArrays,
+        Map<String, Object> describe(String lane, String servlet) {
+            return map("ev", "options", "lane", lane, "servlet", servlet, "mapped-file", mappedFile, "trim-spaces", trimSpaces, "generate-strings-as-char-arrays", charArrays,
                 "optimize-scriptlets", splitExpressions, "tag-pooling", pooling, "java-encoding", "UTF8", "source-vm", source, "target-vm", target,
                 "keep-generated", true, "smap", smap, "x-powered-by", poweredBy);
         }
@@ -519,6 +623,7 @@ public final class JspAuditEstimator {
 
     static final class Unit {
         final JspAuditEstimator tool;
+        final Lane lane;
         final Options options;
         final String uri;
         final TagFile tag;
@@ -529,6 +634,10 @@ public final class JspAuditEstimator {
         boolean ok;
         String exception;
         String failedTag;
+        /** 生成された Java が同じだった、前の条件。コンパイルしたときは null。 */
+        String same;
+        /** 生成された Java の内容を表す値。コンパイルに進まなければ null。 */
+        String digest;
         private boolean finished;
         private long millis;
         private File java;
@@ -540,8 +649,9 @@ public final class JspAuditEstimator {
         /** このページが直接使うタグファイル。 */
         final Map<String, TagFile> tagFiles = new LinkedHashMap<>();
 
-        private Unit(JspAuditEstimator tool, Options options, String uri, TagFile tag, String fqcn) {
+        private Unit(JspAuditEstimator tool, Lane lane, Options options, String uri, TagFile tag, String fqcn) {
             this.tool = tool;
+            this.lane = lane;
             this.options = options;
             this.uri = uri;
             this.tag = tag;
@@ -550,14 +660,14 @@ public final class JspAuditEstimator {
             className = fqcn.substring(dot + 1);
         }
 
-        static Unit page(JspAuditEstimator tool, Options options, String uri, TagFile tag) {
+        static Unit page(JspAuditEstimator tool, Lane lane, Options options, String uri, TagFile tag) {
             int slash = uri.lastIndexOf('/');
             String pkg = packageName(uri.substring(0, slash + 1));
-            return new Unit(tool, options, uri, tag, "org.apache.jsp." + (pkg.isEmpty() ? "" : pkg + ".") + identifier(uri.substring(slash + 1)));
+            return new Unit(tool, lane, options, uri, tag, "org.apache.jsp." + (pkg.isEmpty() ? "" : pkg + ".") + identifier(uri.substring(slash + 1)));
         }
 
-        static Unit tag(JspAuditEstimator tool, Options options, TagFile f, File dir) {
-            Unit u = new Unit(tool, options, f.path, f, f.info.handler);
+        static Unit tag(JspAuditEstimator tool, Lane lane, Options options, TagFile f, File dir) {
+            Unit u = new Unit(tool, lane, options, f.path, f, f.info.handler);
             u.dir = dir;
             return u;
         }
@@ -566,8 +676,13 @@ public final class JspAuditEstimator {
             if (!finished) {
                 compile();
                 finished = true;
-                t.emit(toEvent());
+                t.finish(this);
             }
+        }
+
+        /** 翻訳対象の呼び名。タグファイルは、同じパスでも格納元の JAR で区別する。 */
+        String key() {
+            return tag == null ? uri : tag.key;
         }
 
         void compile() {
@@ -587,9 +702,18 @@ public final class JspAuditEstimator {
                     Files.writeString(smap.toPath(), map);
                 }
                 phase = "compile";
-                Javac.compile(this, java, out, source);
-                if (diags.isEmpty()) {
-                    collect(folder, map);
+                Past past = tool.same(this, source, map);
+                if (past != null && (tool.brief || past.unit != null)) {
+                    same = tool.brief ? past.lane : null;
+                    if (past.unit != null) {
+                        classes.addAll(past.unit.classes);
+                        diags.addAll(past.unit.diags);
+                    }
+                } else {
+                    Map<String, ByteArrayOutputStream> compiled = Javac.compile(this, java, out, source);
+                    if (diags.isEmpty()) {
+                        collect(folder, map, compiled);
+                    }
                 }
                 if (diags.isEmpty()) {
                     ok = true;
@@ -614,22 +738,21 @@ public final class JspAuditEstimator {
             diags.add(map("src", "estimate", "category", category, "msg", message));
         }
 
-        private void collect(File folder, String map) throws IOException {
-            String[] names = folder.list();
-            Arrays.sort(names);
+        private void collect(File folder, String map, Map<String, ByteArrayOutputStream> compiled) throws IOException {
             List<Object[]> tooLong = new ArrayList<>();
-            for (String n : names) {
-                if (n.equals(className + ".class") || n.startsWith(className + "$") && n.endsWith(".class")) {
+            for (Map.Entry<String, ByteArrayOutputStream> e : compiled.entrySet()) {
+                String n = e.getKey().substring(e.getKey().lastIndexOf('/') + 1);
+                if (n.equals(className + ".class") || n.startsWith(className + "$")) {
                     File f = new File(folder, n);
-                    Files.write(f.toPath(), ClassPatch.apply(Files.readAllBytes(f.toPath()), map, tooLong));
+                    Files.write(f.toPath(), ClassPatch.apply(e.getValue().toByteArray(), map, tooLong));
                     classes.add(f.getPath());
                 }
             }
             for (Object[] m : tooLong) {
                 boolean init = m[0].equals("<clinit>");
                 diags.add(map("src", "estimate", "name", init ? "BytecodeExceeds64KLimitForClinit" : "BytecodeExceeds64KLimit", "args", init ? List.of() : List.of(m[0], m[1]),
-                    "category", CAT_TOO_LONG, "java", java.getPath(), "size", m[2], "msg", (init ? "static の初期化" : "メソッド " + m[0] + "(" + m[1] + ")") + " が上限の 65,535 バイトを超える（推定 "
-                        + String.format(Locale.ROOT, "%,d", (Integer) m[2]) + " バイト）"));
+                    "category", CAT_TOO_LONG, "java", java.getPath(), "size", m[2],
+                    "msg", tooLong(init ? null : (String) m[0], (String) m[1], "推定 " + String.format(Locale.ROOT, "%,d", (Integer) m[2]) + " バイト")));
             }
         }
 
@@ -648,10 +771,13 @@ public final class JspAuditEstimator {
 
         Map<String, Object> toEvent() {
             String main = java == null ? null : java.getPath().replaceAll("\\.java$", ".class");
-            return map("ev", tag == null ? "unit" : "tag", "uri", uri, "key", tag == null ? uri : tag.key, "ok", ok, "phase", phase, "hooked", true,
+            if (same != null) {
+                return map("ev", tag == null ? "unit" : "tag", "lane", lane.id, "uri", uri, "key", key(), "same", same, "java", java.getPath(), "smap", smap == null ? null : smap.getPath(), "ms", millis);
+            }
+            return map("ev", tag == null ? "unit" : "tag", "lane", lane.id, "uri", uri, "key", key(), "ok", ok, "phase", phase, "hooked", true,
                 "fqcn", packageName + "." + className, "java", java == null ? null : java.getPath(), "classFile", main, "classes", classes,
                 "smapClasses", smap == null ? List.of() : classes, "smap", smap == null ? null : smap.getPath(), "diags", diags, "exception", exception,
-                "failedTag", failedTag, "includes", includes, "tags", new ArrayList<>(tags.values()), "ms", millis);
+                "failedTag", failedTag, "includes", tool.brief ? List.of() : includes, "tags", tool.brief ? List.of() : new ArrayList<>(tags.values()), "ms", millis);
         }
     }
 
@@ -3984,7 +4110,7 @@ public final class JspAuditEstimator {
             String eval = "_jspx_eval_" + base;
             String push = "_jspx_push_body_count_" + base;
             boolean pooled = pooling && !t.jspId;
-            boolean twice = unit.tool.doubleCleanup;
+            boolean twice = unit.lane.doubleCleanup;
             int begin = out.line;
             declareVars(n, 1);
             moveVars(n, 1, true);
@@ -4082,7 +4208,7 @@ public final class JspAuditEstimator {
         }
 
         private void simple(Node n, String handler) {
-            boolean twice = unit.tool.doubleCleanup;
+            boolean twice = unit.lane.doubleCleanup;
             int begin = out.line;
             declareVars(n, 1);
             moveVars(n, 1, true);
@@ -4415,21 +4541,71 @@ public final class JspAuditEstimator {
     // Javac, Unused, ClassPatch: コンパイルと、できた class の仕上げ
     // ================================================================================================
 
+    /** 上限超過の文。name が null なら static の初期化。 */
+    static String tooLong(String name, String types, String note) {
+        return (name == null ? "static の初期化" : "メソッド " + name + "(" + types + ")") + " が上限の 65,535 バイトを超える（" + note + "）";
+    }
+
     static final class Javac {
         private static final JavaCompiler COMPILER = ToolProvider.getSystemJavaCompiler();
         private static final ThreadLocal<StandardJavaFileManager> FILES = ThreadLocal.withInitial(() -> COMPILER.getStandardFileManager(null, null, StandardCharsets.UTF_8));
+        private static final ThreadLocal<Map<String, Iterable<JavaFileObject>>> LISTS = ThreadLocal.withInitial(HashMap::new);
 
         private Javac() {
         }
 
-        static void compile(Unit u, File java, Out out, String source) throws IOException {
-            File base = u.dir;
-            StandardJavaFileManager files = FILES.get();
-            List<File> path = new ArrayList<>(u.tool.classPath);
-            path.add(u.tool.taglibs.prototypes);
-            files.setLocationFromPaths(javax.tools.StandardLocation.CLASS_OUTPUT, List.of(base.toPath()));
-            files.setLocation(javax.tools.StandardLocation.CLASS_PATH, path);
-            files.setLocation(javax.tools.StandardLocation.SOURCE_PATH, List.of());
+        /** javac が出力する class を、ファイルに書かずに受け取る。書いたファイルをすぐに読み直すと、ウイルス対策ソフトの検査を待たされる。 */
+        private static final class Output extends javax.tools.ForwardingJavaFileManager<StandardJavaFileManager> {
+            /** 「パッケージ/クラス.class」 → 中身。 */
+            final Map<String, ByteArrayOutputStream> classes = new java.util.TreeMap<>();
+            private final Map<String, Iterable<JavaFileObject>> lists;
+
+            /** lists は、クラスパスにあるパッケージの中身。クラスパスは途中で変わらないので、ページのたびにフォルダーや JAR を調べ直さない。 */
+            Output(StandardJavaFileManager files, Map<String, Iterable<JavaFileObject>> lists) {
+                super(files);
+                this.lists = lists;
+            }
+
+            @Override
+            public Iterable<JavaFileObject> list(Location location, String name, Set<JavaFileObject.Kind> kinds, boolean recurse) throws IOException {
+                // タグファイルのクラスは、使われるたびに増える
+                if (location != javax.tools.StandardLocation.CLASS_PATH || name.startsWith("org.apache.jsp")) {
+                    return super.list(location, name, kinds, recurse);
+                }
+                String key = name + "\t" + recurse + "\t" + kinds;
+                Iterable<JavaFileObject> files = lists.get(key);
+                if (files == null) {
+                    files = super.list(location, name, kinds, recurse);
+                    lists.put(key, files);
+                }
+                return files;
+            }
+
+            @Override
+            public JavaFileObject getJavaFileForOutput(Location location, String name, JavaFileObject.Kind kind, javax.tools.FileObject sibling) {
+                String file = name.replace('.', '/') + kind.extension;
+                return new javax.tools.SimpleJavaFileObject(new File(file).toURI(), kind) {
+                    @Override
+                    public java.io.OutputStream openOutputStream() {
+                        ByteArrayOutputStream b = new ByteArrayOutputStream(1 << 15);
+                        classes.put(file, b);
+                        return b;
+                    }
+                };
+            }
+        }
+
+        /** コンパイルし、できた class（「パッケージ/クラス.class」 → 中身）を返す。診断は u に加える。 */
+        static Map<String, ByteArrayOutputStream> compile(Unit u, File java, Out out, String source) throws IOException {
+            StandardJavaFileManager standard = FILES.get();
+            if (standard.getLocation(javax.tools.StandardLocation.SOURCE_PATH) == null) {
+                // 設定するたびにすべての JAR が開かれるので、スレッドごとに 1 回だけにする
+                List<File> path = new ArrayList<>(u.tool.classPath);
+                path.add(u.tool.taglibs.prototypes);
+                standard.setLocation(javax.tools.StandardLocation.CLASS_PATH, path);
+                standard.setLocation(javax.tools.StandardLocation.SOURCE_PATH, List.of());
+            }
+            Output files = new Output(standard, LISTS.get());
             List<String> args = List.of("-source", version(u.options.source), "-target", version(u.options.target), "-g", "-proc:none", "-nowarn", "-Xlint:none", "-Xmaxerrs", "20",
                 "-XDstringConcat=inline");
 
@@ -4438,21 +4614,27 @@ public final class JspAuditEstimator {
             JavacTask task = (JavacTask) COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, source)));
             Iterable<? extends CompilationUnitTree> parsed = task.parse();
             if (report(u, java, out, found, true)) {
-                return;
+                return files.classes;
             }
-            task.analyze();
-            if (report(u, java, out, found, false)) {
-                return;
+            // JSP のコードは版や設定が変わっても同じなので、1 回調べれば足りる。生成されたコードは、この後のコンパイルで調べられる
+            if (!u.tool.checked.contains(u.key())) {
+                task.analyze();
+                if (report(u, java, out, found, false)) {
+                    return files.classes;
+                }
+                u.tool.checked.add(u.key());
             }
             String text = Unused.remove(parsed, Trees.instance(task).getSourcePositions(), source, false);
             boolean ok = true;
             if (text.equals(source)) {
                 task.generate();
             } else {
+                files.classes.clear();
                 found = new DiagnosticCollector<>();
                 ok = COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, text))).call();
                 if (!ok && !limit(found)) {
                     // 取り除いた後の形が通らないときは、元のソースのままにする
+                    files.classes.clear();
                     found = new DiagnosticCollector<>();
                     ok = COMPILER.getTask(null, files, found, args, null, List.of(new Text(java, source))).call();
                 }
@@ -4461,13 +4643,15 @@ public final class JspAuditEstimator {
                 // javac の並べ方のままだと上限を超えた。文字列の出力を短い目印に替えて通し、Reshape で元の長さに戻す
                 task = (JavacTask) COMPILER.getTask(null, files, new DiagnosticCollector<>(), args, null, List.of(new Text(java, source)));
                 text = Unused.remove(task.parse(), Trees.instance(task).getSourcePositions(), source, true);
+                files.classes.clear();
                 if (COMPILER.getTask(null, files, new DiagnosticCollector<>(), args, null, List.of(new Text(java, text))).call()) {
-                    return;
+                    return files.classes;
                 }
             }
             if (!report(u, java, out, found, false) && !ok) {
                 throw new IOException("javac が理由を示さずに失敗した");
             }
+            return files.classes;
         }
 
         private static boolean limit(DiagnosticCollector<JavaFileObject> found) {
@@ -4494,7 +4678,66 @@ public final class JspAuditEstimator {
             }
         }
 
-        private static boolean report(Unit u, File java, Out out, DiagnosticCollector<JavaFileObject> found, boolean parsing) {
+        /**
+         * 上限を超えたメソッド。javac の診断は名前を示さず、位置もメソッドの中の try 文などを指すことがあるので、構文木から探す。
+         * 結果は [診断 ID, 名前, 引数の型]。static の初期化では ID だけ、分からなければ空。
+         */
+        private static List<String> method(Diagnostic<? extends JavaFileObject> d) throws IOException {
+            List<String> r = new ArrayList<>();
+            long at = d.getPosition();
+            if (d.getSource() == null || at < 0) {
+                return r;
+            }
+            JavacTask task = (JavacTask) COMPILER.getTask(null, null, new DiagnosticCollector<>(), List.of("-proc:none"), null, List.of(d.getSource()));
+            CompilationUnitTree unit = task.parse().iterator().next();
+            SourcePositions positions = Trees.instance(task).getSourcePositions();
+            new TreeScanner<Void, Void>() {
+                private String type;
+
+                private void found(String id, String... name) {
+                    r.clear();
+                    r.add("BytecodeExceeds64KLimit" + id);
+                    r.addAll(List.of(name));
+                }
+
+                @Override
+                public Void scan(Tree n, Void p) {
+                    return n != null && positions.getStartPosition(unit, n) <= at && at < positions.getEndPosition(unit, n) ? super.scan(n, p) : null;
+                }
+
+                @Override
+                public Void visitClass(ClassTree n, Void p) {
+                    String outer = type;
+                    type = n.getSimpleName().toString();
+                    // どのメンバーにも当たらなければ、JSP に書かれていないコンストラクター（フィールドの初期値が入る）
+                    found("ForConstructor", type, "");
+                    for (Tree m : n.getMembers()) {
+                        if (positions.getStartPosition(unit, m) <= at && at < positions.getEndPosition(unit, m)
+                            && (m instanceof BlockTree && ((BlockTree) m).isStatic()
+                                || m instanceof VariableTree && ((VariableTree) m).getModifiers().getFlags().contains(javax.lang.model.element.Modifier.STATIC))) {
+                            found("ForClinit");
+                        }
+                    }
+                    super.visitClass(n, p);
+                    type = outer;
+                    return null;
+                }
+
+                @Override
+                public Void visitMethod(MethodTree n, Void p) {
+                    List<String> types = new ArrayList<>();
+                    for (VariableTree v : n.getParameters()) {
+                        types.add(v.getType().toString().replaceAll("[\\w$]+\\.(?=[\\w$])", ""));
+                    }
+                    boolean constructor = n.getReturnType() == null;
+                    found(constructor ? "ForConstructor" : "", constructor ? type : n.getName().toString(), String.join(", ", types));
+                    return super.visitMethod(n, p);
+                }
+            }.scan(unit, null);
+            return r;
+        }
+
+        private static boolean report(Unit u, File java, Out out, DiagnosticCollector<JavaFileObject> found, boolean parsing) throws IOException {
             boolean error = false;
             for (Diagnostic<? extends JavaFileObject> d : found.getDiagnostics()) {
                 if (d.getKind() != Diagnostic.Kind.ERROR) {
@@ -4502,7 +4745,9 @@ public final class JspAuditEstimator {
                 }
                 error = true;
                 String code = d.getCode().replaceFirst("^compiler\\.err\\.", "");
-                String english = d.getMessage(Locale.ENGLISH);
+                // 英語の既定文。Locale.ENGLISH では、日本語環境の javac が日本語の文を返す
+                String english = d.getMessage(Locale.ROOT);
+                String message = d.getMessage(null);
                 String id = "javac:" + code;
                 String category = parsing ? CAT_SYNTAX : CAT_SEMANTIC;
                 List<String> args = new ArrayList<>();
@@ -4510,12 +4755,12 @@ public final class JspAuditEstimator {
                     category = CAT_STRUCTURE;
                     if (code.startsWith("limit.code")) {
                         category = CAT_TOO_LONG;
-                        boolean init = english.contains("<clinit>") || english.contains("static initializer");
-                        id = init ? "BytecodeExceeds64KLimitForClinit" : "BytecodeExceeds64KLimit";
-                        Matcher m = Pattern.compile("([\\w$<>]+)\\(([^)]*)\\)").matcher(english);
-                        if (!init && m.find()) {
-                            args.add(m.group(1));
-                            args.add(m.group(2).replaceAll("[\\w.]+\\.(\\w+)", "$1").replace(",", ", "));
+                        id = "BytecodeExceeds64KLimit";
+                        List<String> over = method(d);
+                        if (!over.isEmpty()) {
+                            id = over.get(0);
+                            args.addAll(over.subList(1, over.size()));
+                            message = tooLong(args.isEmpty() ? null : args.get(0), args.isEmpty() ? null : args.get(1), message);
                         }
                     } else if (code.startsWith("limit.string")) {
                         category = CAT_STRING;
@@ -4530,7 +4775,7 @@ public final class JspAuditEstimator {
                 }
                 int line = (int) d.getLineNumber();
                 Object[] at = out.find(line);
-                u.diags.add(map("src", "javac", "name", id, "msg", d.getMessage(null), "args", args, "category", category, "java", java.getPath(), "javaLine", line,
+                u.diags.add(map("src", "javac", "name", id, "msg", message, "args", args, "category", category, "java", java.getPath(), "javaLine", line,
                     "jsp", at == null ? null : at[0], "jspLine", at == null ? null : at[1]));
             }
             return error;
@@ -5529,7 +5774,7 @@ public final class JspAuditEstimator {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
             md.update(api);
             md.update(tags);
-            StringBuilder hash = new StringBuilder(System.getProperty("java.version").replaceAll("[^\\w.]", "_")).append('-');
+            StringBuilder hash = new StringBuilder(System.getProperty("java.version").replaceAll("[^\\w.]", "_")).append("-jar-");
             for (byte x : Arrays.copyOf(md.digest(), 8)) {
                 hash.append(String.format("%02x", x));
             }
@@ -5539,10 +5784,7 @@ public final class JspAuditEstimator {
                 return done;
             }
             File work = new File(cache, hash + "." + ProcessHandle.current().pid());
-            File apiDir = new File(work, "api");
-            File jstlDir = new File(work, "jstl");
-            Files.createDirectories(apiDir.toPath());
-            Files.createDirectories(jstlDir.toPath());
+            Files.createDirectories(work.toPath());
             Map<String, String> sources = new LinkedHashMap<>();
             String pkg = "";
             for (String l : new String(api, StandardCharsets.UTF_8).split("\r?\n")) {
@@ -5554,8 +5796,8 @@ public final class JspAuditEstimator {
                     sources.put(pkg + "." + m.group(1), "package " + pkg + "; " + l);
                 }
             }
-            build(sources, apiDir, List.of());
-            build(handlers(), jstlDir, List.of(apiDir));
+            pack(new File(work, "api.jar"), build(sources, List.of()));
+            pack(new File(work, "jstl.jar"), build(handlers(), List.of(new File(work, "api.jar"))));
             Files.createFile(new File(work, "ok").toPath());
             try {
                 Files.move(work.toPath(), done.toPath());
@@ -5566,18 +5808,29 @@ public final class JspAuditEstimator {
             }
         }
 
-        private static void build(Map<String, String> sources, File into, List<File> path) throws IOException {
+        private static void pack(File jar, Map<String, ByteArrayOutputStream> classes) throws IOException {
+            try (java.util.jar.JarOutputStream out = new java.util.jar.JarOutputStream(new FileOutputStream(jar))) {
+                for (Map.Entry<String, ByteArrayOutputStream> e : classes.entrySet()) {
+                    out.putNextEntry(new JarEntry(e.getKey()));
+                    e.getValue().writeTo(out);
+                }
+            }
+        }
+
+        /** 宣言だけのソースをコンパイルし、「パッケージ/クラス.class」 → 中身を返す。 */
+        private static Map<String, ByteArrayOutputStream> build(Map<String, String> sources, List<File> path) throws IOException {
             JavaCompiler c = ToolProvider.getSystemJavaCompiler();
             StringWriter messages = new StringWriter();
             List<JavaFileObject> units = new ArrayList<>();
-            sources.forEach((name, text) -> units.add(new Javac.Text(new File(into, name.replace('.', '/') + ".java"), text)));
-            try (StandardJavaFileManager files = c.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
-                files.setLocation(javax.tools.StandardLocation.CLASS_OUTPUT, List.of(into));
-                files.setLocation(javax.tools.StandardLocation.CLASS_PATH, path);
-                files.setLocation(javax.tools.StandardLocation.SOURCE_PATH, List.of());
+            sources.forEach((name, text) -> units.add(new Javac.Text(new File(name.replace('.', '/') + ".java"), text)));
+            try (StandardJavaFileManager standard = c.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
+                standard.setLocation(javax.tools.StandardLocation.CLASS_PATH, path);
+                standard.setLocation(javax.tools.StandardLocation.SOURCE_PATH, List.of());
+                Javac.Output files = new Javac.Output(standard, new HashMap<>());
                 if (!c.getTask(messages, files, null, List.of("-source", "8", "-target", "8", "-g:none", "-proc:none", "-nowarn", "-Xlint:none"), null, units).call()) {
                     throw new IOException("API の代用品を作れない:\n" + messages);
                 }
+                return files.classes;
             }
         }
 
@@ -5689,7 +5942,11 @@ public final class JspAuditEstimator {
             b.append(alias ? " public void setJspContext(jakarta.servlet.jsp.JspContext a, java.util.Map b) {}" : "");
             t.attributes.values().forEach(a -> b.append(" public void ").append(Generator.accessor("set", a.name)).append('(').append(a.type).append(" v) {}"));
             try {
-                build(new HashMap<>(Map.of(t.handler, b.append(" }").toString())), into, tool.classPath);
+                for (Map.Entry<String, ByteArrayOutputStream> e : build(Map.of(t.handler, b.append(" }").toString()), tool.classPath).entrySet()) {
+                    File file = new File(into, e.getKey());
+                    Files.createDirectories(file.getParentFile().toPath());
+                    Files.write(file.toPath(), e.getValue().toByteArray());
+                }
             } catch (IOException e) {
                 throw new JspError(CAT_DEPENDENCY, null, "タグファイル " + t.file.path + " の属性の型を読み込めない: " + e.getMessage());
             }

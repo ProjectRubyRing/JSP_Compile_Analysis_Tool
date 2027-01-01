@@ -18,7 +18,7 @@ foreach ($g in $Group) {
     if ($g -notin $defaultGroups -and $g -notin 'Zip', 'Gui') { throw "指定された試験はありません: $g" }
 }
 $Group = @($Group | Select-Object -Unique)
-# 組どうしは独立。重い処理（ツール本体の起動）の同時数は、TestLib の Start-Audit が PC 全体で論理プロセッサの半分までに抑える（実測では、それ以上に増やすとかえって遅くなる）
+# 組どうしは独立。重い処理（ツール本体の起動）の同時数は、TestLib の Start-Audit が PC 全体で、論理プロセッサの半分と空きメモリーの範囲に抑える（実測では、それ以上に増やすとかえって遅くなる）
 if ($Parallel -le 0) { $Parallel = [Math]::Min(3, [Environment]::ProcessorCount) }
 if (-not $ToolRoot) { $ToolRoot = Split-Path -Parent $PSScriptRoot }
 if (-not $ResultDir) { $ResultDir = Join-Path $PSScriptRoot 'results' }

@@ -117,14 +117,14 @@ function New-Unit([string]$Lane, [string]$State, $Max, [long]$Class = 1000) {
 }
 $P = [JspAudit.Comparer]
 $ok = [JspAudit.State]::Measured; $over = [JspAudit.State]::TooLong; $ng = [JspAudit.State]::Failed; $part = [JspAudit.State]::Partial
-Add-Case 'U-example-a' 'a.jsp: 旧 64,000 成功・新 超過 → 最優先' '旧成功→新メソッド長超過' ($P::Label($P::Priority((New-Unit old $ok 64000), (New-Unit new $over $null))))
-Add-Case 'U-example-b' 'b.jsp: 旧 61,500 → 新 63,000 は危険域へ移行' '新版で危険域に移行/警告/危険' ("{0}/{1}/{2}" -f $P::Label($P::Priority((New-Unit old $ok 61500), (New-Unit new $ok 63000))), $t.Judge(61500), $t.Judge(63000))
-Add-Case 'U-example-c' 'c.jsp: 片側だけでも危険なら順位を付ける' '危険・警告・注意' ($P::Label($P::Priority($null, (New-Unit new $ok 63000))))
-Add-Case 'U-example-d' 'd.jsp: class 全体 110,000 でも M=24,000 なら通常' '通常/その他' ("{0}/{1}" -f $t.Judge(24000), $P::Label($P::Priority((New-Unit old $ok 24000 110000), (New-Unit new $ok 24000 110000))))
-Add-Case 'U-priority-old-only' '旧だけ超過（新は未測定）' 'その他のメソッド長超過' ($P::Label($P::Priority((New-Unit old $over $null), $null)))
-Add-Case 'U-priority-fixed' '旧は超過、新は成功（危険ではない）なら超過扱いにしない' 'その他' ($P::Label($P::Priority((New-Unit old $over $null), (New-Unit new $ok 30000))))
+Add-Case 'U-example-a' 'a.jsp: 旧 64,000 成功・新 超過 → 最優先' '新版で新たに上限超過' ($P::Label($P::Priority((New-Unit old $ok 64000), (New-Unit new $over $null))))
+Add-Case 'U-example-b' 'b.jsp: 旧 61,500 → 新 63,000 は危険域へ移行' '新版で新たに危険域/警告/危険' ("{0}/{1}/{2}" -f $P::Label($P::Priority((New-Unit old $ok 61500), (New-Unit new $ok 63000))), $t.Judge(61500), $t.Judge(63000))
+Add-Case 'U-example-c' 'c.jsp: 片側だけでも危険なら順位を付ける' '上限に近い（注意以上）' ($P::Label($P::Priority($null, (New-Unit new $ok 63000))))
+Add-Case 'U-example-d' 'd.jsp: class 全体 110,000 でも M=24,000 なら通常' '通常/余裕あり' ("{0}/{1}" -f $t.Judge(24000), $P::Label($P::Priority((New-Unit old $ok 24000 110000), (New-Unit new $ok 24000 110000))))
+Add-Case 'U-priority-old-only' '旧だけ超過（新は未測定）' '上限超過（その他）' ($P::Label($P::Priority((New-Unit old $over $null), $null)))
+Add-Case 'U-priority-fixed' '旧は超過、新は成功（危険ではない）なら超過扱いにしない' '余裕あり' ($P::Label($P::Priority((New-Unit old $over $null), (New-Unit new $ok 30000))))
 Add-Case 'U-priority-failed' '新版がその他の失敗なら要確認へ' '要確認' ($P::Label($P::Priority((New-Unit old $ok 63000), (New-Unit new $ng $null))))
-Add-Case 'U-priority-partial' '部分測定でも観測した危険値は見落とさない' '危険・警告・注意' ($P::Label($P::Priority($null, (New-Unit new $part 63000))))
+Add-Case 'U-priority-partial' '部分測定でも観測した危険値は見落とさない' '上限に近い（注意以上）' ($P::Label($P::Priority($null, (New-Unit new $part 63000))))
 $o = @(@(4, 63000, '/b'), @(1, $null, '/z'), @(4, 65000, '/a'), @(0, $null, '/q'), @(3, 62500, '/c'), @(5, 100, '/n'), @(2, $null, '/y'))
 $list = New-Object 'System.Collections.Generic.List[object]'; foreach ($x in $o) { $list.Add($x) }
 $sorted = $list.ToArray(); [Array]::Sort($sorted, [Comparison[object]] { param($a, $b) $P::Order($a[0], (New-Unit x $ok $(if ($a[1]) { $a[1] } else { 1 })), $a[2], $b[0], (New-Unit x $ok $(if ($b[1]) { $b[1] } else { 1 })), $b[2]) })
@@ -151,6 +151,10 @@ foreach ($c in @(
         @('JBWEB004036: File "/x.jspf" not found', '取込先の解決失敗'))) {
     Add-Case ('U-classify-' + $c[0].Substring(0, [Math]::Min(28, $c[0].Length))) "分類: $($c[0])" $c[1] (Get-Category $c[0]).Category
 }
+$d = Get-Category 'The code for the static initializer is exceeding the 65535 bytes limit'
+Add-Case 'U-classify-clinit' '既存ログの static 初期化の超過は、初期化の超過として扱う' '<clinit>/初期化（<init> / <clinit>）' "$($d.Method)/$([JspAudit.LaneRunner].GetMethod('AreaFromDiagnostic', [Reflection.BindingFlags]'Static,NonPublic').Invoke($null, @($d.PSObject.BaseObject, $false)))"
+$d = Get-Category 'The code of constructor list_jsp() is exceeding the 65535 bytes limit'
+Add-Case 'U-classify-constructor' 'コンストラクターの超過は、宣言部のメソッドではなく初期化の超過として扱う' 'list_jsp()/初期化（<init> / <clinit>）' "$($d.Method)/$([JspAudit.LaneRunner].GetMethod('AreaFromDiagnostic', [Reflection.BindingFlags]'Static,NonPublic').Invoke($null, @($d.PSObject.BaseObject, $false)))"
 Add-Case 'U-classify-method' '超過したメソッド名の取出し' '_jspService(HttpServletRequest, HttpServletResponse)' (Get-Category 'The code of method _jspService(HttpServletRequest, HttpServletResponse) is exceeding the 65535 bytes limit').Method
 
 # --- 版の解釈 ---
@@ -218,6 +222,11 @@ try {
     Add-Case 'U-settings-keep' 'ツールによる変更を区別' 'true/True' "$($e['keep-generated'].Value)/$($e['keep-generated'].Note -like 'ツールによる変更*')"
     Add-Case 'U-settings-secret' '秘密値を収集しない（Jasper 以外のプロパティは読まない）' 'org.apache.jasper.compiler.Parser.STRICT_WHITESPACE' (@($x.SystemProperties.Keys) -join ',')
     Add-Case 'U-settings-init' '初期化パラメーターへの変換' 'True/True' "$([JspAudit.JspSettings]::InitParams($x.Effective($null, $null)).Contains('mappedfile=false'))/$([JspAudit.JspSettings]::InitParams($x.Effective($null, $null)).Contains('suppressSmap=true'))"
+    $domain = Join-Path $tmp 'domain.xml'
+    [IO.File]::WriteAllText($domain, '<domain xmlns="urn:jboss:domain:20.0"><profiles><profile name="default"><subsystem xmlns="urn:jboss:domain:undertow:14.0"><servlet-container name="default"><jsp-config mapped-file="false"/></servlet-container></subsystem></profile><profile name="full"><subsystem xmlns="urn:jboss:domain:undertow:14.0"/></profile></profiles></domain>')
+    $x = [JspAudit.JspSettings]::Load($domain, $null)
+    Add-Case 'U-settings-domain' 'domain.xml では使ったプロファイルの名前を示し、コマンドの宛先にする' 'default/false/True/True' "$($x.Profile)/$($x.Values['mapped-file'])/$(($x.Notes -join '') -like '*プロファイル "default" を使用*')/$([JspAudit.JspVariant]::All[1].Commands('default', $x.Profile) -ceq '/profile=default/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute(name=mapped-file, value=false)')"
+    Add-Case 'U-settings-profile-name' '安全でないプロファイル名をコマンドに埋め込まない' $false ([JspAudit.JspVariant]::All[1].Commands('default', "a`nb") -like "*a`nb*")
     $dmr = Join-Path $tmp 'jsp.txt'
     [IO.File]::WriteAllText($dmr, "{`n `"outcome`" => `"success`",`n `"result`" => { `"mapped-file`" => false, `"source-vm`" => `"17`", `"scratch-dir`" => undefined, `"trim-spaces`" => expression `"`${x:true}`" }`n}")
     $x = [JspAudit.JspSettings]::Load($dmr, $null)
@@ -337,28 +346,40 @@ $paths = @(Split-JspAuditList ' "lib one.jar" ; ;sub\two.jar ')
 Add-Case 'U-extra-paths' '追加依存の相対パスは起動時の場所を基準にする' "$((Join-Path $PWD 'lib one.jar'))|$((Join-Path $PWD 'sub\two.jar'))" ($paths -join '|')
 
 # --- どの設定で成功するかの判定 ---
-# 変更なし,①,②,③,①②,①③,②③,①②③ の順に、長さ（数値）、「超」（上限超過）、「誤」（構文エラー）、「―」（結果なし）を並べる
-function New-Summary([hashtable]$Pages, [string[]]$JspFile = @(), [int]$Preset = 0) {
+# 変更前,①,②,③,①②,①③,②③,①②③ の順に、長さ（数値）、「超」（上限超過）、「誤」（構文エラー）、「―」（結果なし）を並べる
+# 戻り値は変更前の条件で、Trials に 8 通りの結果を持つ
+function New-SettingLane([hashtable]$Pages, [string[]]$JspFile = @(), [int]$Preset = 0, [string]$Kind = 'Product', [hashtable]$Estimated = @{}, [string]$Profile) {
     $create = { param($Type, $Arguments) [Activator]::CreateInstance($Type, [Reflection.BindingFlags]'Instance,Public,NonPublic', $null, [object[]]@($Arguments | ForEach-Object { if ($_ -is [psobject]) { $_.PSObject.BaseObject } else { $_ } }), $null) }
+    $sources = @{}
+    foreach ($key in $Pages.Keys) {
+        $s = New-Object JspAudit.SourceItem; $s.Container = 'WAR'; $s.EntryPath = $key.TrimStart('/'); $s.WebPath = $key; $s.IsTag = $key -like '*.tag'; $s.IsPage = -not $s.IsTag
+        if ($key -in $JspFile) { $s.JspFileServlet = 's' }
+        $sources[$key] = $s
+    }
     $lanes = foreach ($v in [JspAudit.JspVariant]::All) {
         $mask = $v.Mask -bor $Preset
         $lane = New-Object JspAudit.Lane
-        $lane.Id = "new-$($v.Mask)"; $lane.Title = '製品 8.1.9'; $lane.Side = 'new'; $lane.Kind = [JspAudit.Lane]::Product; $lane.Status = '完了'
+        $lane.Id = "new-$($v.Mask)"; $lane.Title = '製品 8.1.9'; $lane.Side = 'new'; $lane.Kind = [JspAudit.Lane]::$Kind; $lane.Status = '完了'; $lane.Requested = $true
+        if ($Profile) { $lane.Profile = $Profile }
         $lane.Options = [JspAudit.Json]::Parse(('{{"mapped-file":{0},"generate-strings-as-char-arrays":{1},"tag-pooling":{2}}}' -f (($mask -band 1) -eq 0), (($mask -band 2) -ne 0), (($mask -band 4) -eq 0)).ToLowerInvariant())
         $i = [Array]::IndexOf([JspAudit.JspVariant]::All, $v)
         foreach ($key in $Pages.Keys) {
             $x = $Pages[$key][$i]
-            $unit = if ($x -is [int]) { New-Unit 'new' $ok $x } elseif ($x -eq '超') { New-Unit 'new' $over $null } elseif ($x -eq '誤') { New-Unit 'new' $ng $null } else { New-Unit 'new' ([JspAudit.State]::NotMeasured) $null }
-            $unit.Key = $key; $unit.Source = New-Object JspAudit.SourceItem
-            if ($key -in $JspFile) { $unit.Source.JspFileServlet = 's' }
-            if ($x -eq '超' -or $x -eq '誤') { $g = New-Object JspAudit.Diagnostic; $g.Category = $(if ($x -eq '超') { 'メソッド長超過' } else { '構文エラー' }); $unit.Diagnostics.Add($g) }
+            $unit = if ($x -is [int]) { New-Unit $lane.Id $ok $x } elseif ($x -eq '超') { New-Unit $lane.Id $over $null } elseif ($x -eq '誤') { New-Unit $lane.Id $ng $null } else { New-Unit $lane.Id ([JspAudit.State]::NotMeasured) $null }
+            $unit.Key = $key; $unit.Source = $sources[$key]; $unit.IsTag = $sources[$key].IsTag
+            if ($x -eq '超' -or $x -eq '誤') { $g = New-Object JspAudit.Diagnostic; $g.Category = $(if ($x -eq '超') { 'メソッド長超過' } else { '構文エラー' }); $g.Advice = [JspAudit.Classifier]::Advice($g.Category); $unit.Diagnostics.Add($g) }
+            if ($x -eq '超' -and $Estimated.ContainsKey($key)) { [JspAudit.UnitResult].GetField('EstimatedOverLimit', [Reflection.BindingFlags]'Instance,NonPublic').SetValue($unit, [Nullable[int]]$Estimated[$key]) }
             $lane.Units[$key] = $unit
         }
         $lane
     }
     if ($JspFile) { foreach ($lane in $lanes) { $lane.JspFileOptions['s'] = $lanes[0].Options } }
     foreach ($lane in $lanes) { $lanes[0].Trials.Add((& $create ([JspAudit.SettingTrial]) @([JspAudit.JspVariant]::All[[Array]::IndexOf($lanes, $lane)], $lanes[0], $lane))) }
-    $m = [JspAudit.SettingSummary]::new($lanes[0])
+    $lanes[0]
+}
+
+function New-Summary([hashtable]$Pages, [string[]]$JspFile = @(), [int]$Preset = 0) {
+    $m = [JspAudit.SettingSummary]::new((New-SettingLane $Pages $JspFile $Preset))
     $names = { param($l) (@($l | ForEach-Object { $_.Key }) | Sort-Object) -join '+' }
     "$($m.Verdict)/$(if ($m.Best) { $m.Best.Trial.Variant.Label } else { 'なし' })/$(($m.Minimal | ForEach-Object { $_.Trial.Variant.Label }) -join '+')/$(& $names $m.Never)/$(& $names $m.Others)/$(& $names $m.Outside)/$($m.Undecided.Count)"
 }
@@ -374,10 +395,55 @@ foreach ($c in @(
     @('broken', '成功していた対象が失敗に変わる設定は、全件成功としない', '全件成功/①/①////0', @{ '/a' = '超', 900, 300, '超', 300, 900, 300, 300; '/b' = 100, 100, '超', 100, '超', 100, '超', '超' }),
     @('worse', '直る件数と新しく失敗する件数が同じなら、設定を勧めない', '一部成功/なし/////0', @{ '/a' = '超', 900, '超', '超', 900, 900, '超', 900; '/b' = 100, '超', 100, 100, '超', '超', 100, '超' }),
     @('unknown', '結果を得られない対象が残る設定は、全件成功としない', '一部成功/①/////0', @{ '/a' = '超', 900, '超', '超', 900, 900, '超', 900; '/b' = '超', '―', '超', '超', 900, '―', '超', '―'; '/c' = '超', 900, '超', '超', '―', 900, '超', '―' }),
-    @('unknown-base', '変更前の結果が欠けた対象を除いて全件成功としない', '一部成功/なし/////0', @{ '/a' = '超', 900, '超', '超', 900, 900, '超', 900; '/b' = @('―') * 8 }),
+    @('unknown-base', '変更前から測定できない対象があっても、失敗していた対象がすべて成功する設定は勧める', '全件成功/①/①////0', @{ '/a' = '超', 900, '超', '超', 900, 900, '超', 900; '/b' = @('―') * 8 }),
     @('undecided', '測れなかった設定があるときは、「どの設定でも成功しない」と断定しない', '成功なし/なし/////1', @{ '/a' = '超', '―', '超', '超', '超', '超', '超', '超' })
 )) { Add-Case "U-summary-$($c[0])" $c[1] $c[2] (New-Summary $c[3]) }
 Add-Case 'U-summary-jspfile' 'jsp-file 専用で失敗したページは、設定が効かない対象として分ける' '設定とは別の原因だけ/なし////a/0' (New-Summary @{ 'a' = @('超') * 8 } @('a'))
+# --- 01・10・11 の文と表。JVM を使わずに、集計から Excel までを通す ---
+function New-Answer([hashtable]$Pages, [string[]]$JspFile = @(), [string]$Kind = 'Product', [hashtable]$Estimated = @{}, [string]$Profile) {
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('jspaudit-unit-' + [guid]::NewGuid().ToString('N'))
+    foreach ($x in 'data', 'work') { [void][IO.Directory]::CreateDirectory((Join-Path $dir $x)) }
+    try {
+        $options = New-Object JspAudit.AuditOptions
+        $options.WarPath = Join-Path $dir 'app.war'; $options.Compile = $true
+        [IO.File]::WriteAllText($options.WarPath, 'x')
+        $run = [JspAudit.AuditRun]::new($options)
+        $run.OutputDir = $dir; $run.DataDir = Join-Path $dir 'data'; $run.WorkDir = Join-Path $dir 'work'
+        $run.War = New-Object JspAudit.WarInventory
+        $lane = New-SettingLane $Pages $JspFile 0 $Kind $Estimated $Profile
+        $lane.Engine = [JspAudit.Json]::Parse('{}')
+        foreach ($u in $lane.Units.Values) { $run.War.Items.Add($u.Source) }
+        $run.Lanes.Add($lane)
+        [void][JspAudit.AuditRun].GetMethod('Finish', [Reflection.BindingFlags]'Instance,NonPublic').Invoke($run, $null)
+        $book = Read-Xlsx $run.ExcelPath
+        $r = @{ Book = $book }
+        foreach ($n in '01', '10', '11') { $s = $book[@($book.Keys | Where-Object { $_ -like "$n*" })[0]]; $r["Cells$n"] = @($s.Values | Where-Object { $_[0] -eq 's' } | ForEach-Object { $_[1] }); $r["Text$n"] = $r["Cells$n"] -join '' }
+        $r.Rows = @(Get-Table $book['11_新版の失敗対策'] '対象の JSP')
+        $r
+    } finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+}
+$write = '/subsystem=undertow/servlet-container=default/setting=jsp:write-attribute'
+$a = New-Answer @{ '/a.jsp' = '超', 900, 300, '超', 300, 900, 300, 300; '/b.jsp' = '超', 900, 300, '超', 300, 900, 300, 300; '/WEB-INF/tags/u.tag' = '超', 900, 300, '超', 300, 900, 300, 300 }
+Add-Case 'U-answer-choice' '最少の組み合わせが複数あれば、推奨とほかの候補に加えて、成功する組み合わせをすべて挙げる' 'True/True/True/True' "$($a.Text11 -like '*次の 2 通りのどちらに設定しても、8.1.9 で失敗している 3 件（JSP 2 件、共有タグ 1 件）がすべて成功します（実測）。*')/$($a.Text11 -like '*推奨　② generate-strings-as-char-arrays=true*')/$($a.Text11 -like '*または　① mapped-file=false*')/$($a.Text11 -like '*次の 6 通りです: ①だけ、②だけ、①と②、①と③、②と③、①②③。*')"
+Add-Case 'U-answer-command' '01 には推奨の設定のコマンドだけを、reload と合わせて載せる' "$write(name=generate-strings-as-char-arrays, value=true)|:reload" (@($a.Cells01 | Where-Object { $_ -like '/*write-attribute*' -or $_ -like ':reload*' }) -join '|')
+Add-Case 'U-answer-steps' '11 の手順では、変更するものと変更しないものを分ける' '変更しない,変更する,変更しない' (@($a.Cells11 | Where-Object { $_ -in '変更する', '変更しない' }) -join ',')
+$a = New-Answer @{ '/a.jsp' = '超', 900, '超', '超', 900, 900, '超', 900; '/WEB-INF/tags/t.tag' = @('―') * 8; '/ok.jsp' = $fine }
+Add-Case 'U-answer-unmeasured' '変更前から測定できない対象は件数から外し、推奨を示したうえで別に知らせる' 'True/True/設定を変える' "$($a.Text11 -like '*① mapped-file=false に設定すると、8.1.9 で失敗している JSP 1 件が成功します（実測）。*')/$($a.Text11 -like '*変更前の設定で測定できなかった対象が 1 件あります。上の件数には含めていません*')/$($a.Rows[0]['対策'])"
+$p = @{}; foreach ($i in 1..18) { $p['/p{0:D2}.jsp' -f $i] = '超', 9000, 800, '超', 800, 9000, 800, 800 }; foreach ($i in 1..4) { $p["/t$i.jsp"] = '超', '超', '超', 5000, '超', 5000, 5000, 5000 }; foreach ($i in 1..3) { $p["/never$i.jsp"] = @('超') * 8 }
+$a = New-Answer $p
+Add-Case 'U-answer-many' '失敗が多いときは成否の並びが同じ JSP をまとめ、全件を 01 に収める' '/p01.jsp|ほか 17 件（計 18 件）,/t1.jsp|ほか 3 件（計 4 件）,/never1.jsp|ほか 2 件（計 3 件）' ((@($a.Cells01 | Where-Object { $_ -like '*件（計 * 件）' }) -join ',') -replace "`n", '|')
+Add-Case 'U-answer-both' '別々の設定で成功する JSP があれば、両方を変える組み合わせのうち、残りが多いものを勧め、同じ JSP が成功するものをすべて挙げる' 'True/True/25' "$($a.Text11 -like '*② generate-strings-as-char-arrays=true と ③ tag-pooling=false に設定すると、8.1.9 で失敗している JSP 25 件のうち 22 件が成功します（実測）。全件が成功する組み合わせはありません。*')/$($a.Text11 -like '*この 22 件が成功する組み合わせは、7 通りのうち次の 3 通りです: ①と③、②と③、①②③。*')/$($a.Rows.Count)"
+$a = New-Answer @{ '/a.jsp' = @('超') * 8; '/ok.jsp' = $fine }
+Add-Case 'U-answer-none' 'どの組み合わせでも成功しないときは、設定のコマンドを載せず、JSP の修正を求める' 'True/0/0/JSP を修正する' "$($a.Text11 -like '*①②③をどう組み合わせても、8.1.9 で失敗している JSP 1 件は成功しません。JSP の修正（分割など）が必要です。*')/$(@($a.Cells01 | Where-Object { $_ -like '/subsystem*' }).Count)/$(@($a.Cells11 | Where-Object { $_ -like '/subsystem*' }).Count)/$($a.Rows[0]['対策'])"
+$a = New-Answer @{ '/a.jsp' = '超', 900, '超', '超', 900, 900, '超', 900; '/b.jsp' = 100, '超', 100, 100, '超', '超', 100, '超' }
+Add-Case 'U-answer-worse' '成功に変わる JSP と新しく失敗する JSP が同数なら、推奨はせず、影響を添えて設定を示す' 'True/True/①だけ/True' "$($a.Text11 -like '*WAR 全体に勧められる組み合わせはありません。*/a.jsp（①だけ）*')/$(-not ($a.Cells01 | Where-Object { $_ -like '*推奨' }))/$($a.Rows[0]['成功させる設定'])/$($a.Rows[0]['次にすること'] -like '*変更前は成功している別の JSP が 1 件失敗します*')"
+$a = New-Answer @{ '/a.jsp' = '超', 65100, '超', '超', 65100, 65100, '超', 65100; '/b.jsp' = '超', 900, '超', '超', 900, 900, '超', 900 } @() 'Estimate' @{ '/a.jsp' = 65900; '/b.jsp' = 80000 }
+Add-Case 'U-answer-close' '推定値が上限に近い JSP だけについて、実測で確かめるよう求める' 'True/True/False' "$($a.Text11 -like '*実際の成否が推定と違う可能性があります*/a.jsp（変更前の推定 65,900 バイト）*')/$($a.Rows[0]['次にすること'] -like '*zip モードで実測してから判断*')/$($a.Rows[1]['次にすること'] -like '*zip モード*')"
+Add-Case 'U-answer-wrap' '折り返した行を空白で始めない' 0 @($a.Cells01 | Where-Object { $_ -like ' *' }).Count
+$a = New-Answer @{ '/e.page' = @('超') * 8; '/ok.jsp' = $fine } @('/e.page')
+Add-Case 'U-answer-jspfile' 'jsp-file 専用のページには、サーバーの設定ではなく init-param での設定を案内する' 'True/True' "$($a.Text11 -like '*web.xml の jsp-file 専用のページで、サーバーの JSP 設定が効かない*')/$($a.Rows[0]['次にすること'] -like '*init-param（mappedfile、genStringAsCharArray、enablePooling）*')"
+$a = New-Answer @{ '/a.jsp' = '超', 900, '超', '超', 900, 900, '超', 900 } @() 'Product' @{} 'full-ha'
+Add-Case 'U-answer-domain' 'domain.xml の設定なら、プロファイルを宛先に含め、全サーバーを再読み込みする' "/profile=full-ha$write(name=mapped-file, value=false)|:reload-servers" (@($a.Cells01 | Where-Object { $_ -like '/*write-attribute*' -or $_ -like ':reload*' }) -join '|')
 Add-Case 'U-summary-preset' '基準ですでに①が有効なら、①だけの変更を成功の理由にしない' '全件成功/③/③////0' (New-Summary @{ '/a' = '超', '超', '超', 900, '超', 900, 900, 900 } @() 1)
 
 # 測定方式の既定値と、外部に公開する選択肢

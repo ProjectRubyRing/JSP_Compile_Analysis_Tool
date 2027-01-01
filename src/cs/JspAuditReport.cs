@@ -327,9 +327,9 @@ namespace JspAudit
             s.Wrap = true;
             switch (word)
             {
-                case Level.Over: case State.TooLong: case "旧成功→新メソッド長超過": case "その他のメソッド長超過":
+                case Level.Over: case State.TooLong: case Comparer.NewlyTooLongLabel: case Comparer.OtherTooLongLabel:
                     s.Fill = Dark; s.Color = "FFFFFF"; s.Bold = true; break;
-                case Level.Danger: case "新版で危険域に移行":
+                case Level.Danger: case Comparer.BecameDangerLabel:
                     s.Fill = Mid; s.Color = "FFFFFF"; s.Bold = true; break;
                 case Level.Warning: case State.Partial: case State.Failed:
                     s.Fill = Line; s.Bold = true; break;
@@ -458,9 +458,10 @@ namespace JspAudit
                     s.Begin();
                     CellStyle x = st;
                     x.Indent = indent;
-                    s.Text(p.Substring(start, cut - start), x);
+                    s.Text(p.Substring(start, cut - start).TrimEnd(), x);
                     s.End(13.2);
-                    start = cut;
+                    // 折り返した行を空白で始めない
+                    for (start = cut; start < p.Length && p[start] == ' '; start++) { }
                 } while (start < p.Length);
             }
         }
@@ -485,8 +486,9 @@ namespace JspAudit
             s.FitOnePage = true;
             s.FitTall = 2;
             s.FitWidth = false;
-            s.Col(null, 29);
-            for (int i = 0; i < 9; i++) { s.Col(null, 8.6); }
+            // 最初の列には、最も長い設定名（generate-strings-as-char-arrays）が 1 行で入る
+            s.Col(null, 37);
+            for (int i = 0; i < 9; i++) { s.Col(null, 7.7); }
             CellStyle title = CellStyle.Default;
             title.Bold = true;
             title.Size = 14;
@@ -523,14 +525,14 @@ namespace JspAudit
                 {
                     Section(s, "優先して確認する JSP とその理由");
                     FirstLook(s, p, b);
-                    Section(s, "調査結果と次の確認事項");
+                    Section(s, "調査結果");
                     Answers(s, p, b);
                 }
                 else
                 {
-                    Section(s, "版別に測定できなかった理由と確認方法");
+                    Section(s, "版ごとの結果がない理由と対処");
                     foreach (string g in Gaps()) { Lines(s, g, p, 0); }
-                    Lines(s, "対象ファイルと既存の class の情報は「04_JSP一覧」、個別の理由は「08_エラー・未測定」で確認できます。", p, 0);
+                    Lines(s, "対象のファイルと既存の class は「" + S4 + "」、個別の理由は「" + S8 + "」で確認できます。", p, 0);
                 }
 
                 Section(s, "測定方式別の集計（完全測定率 ＝ 完全測定件数 ÷ 対象数）");
@@ -551,10 +553,11 @@ namespace JspAudit
 
         private const string SettingTitle = " で JSP のコンパイルを成功させる設定";
 
-        private static string Kinds(List<UnitResult> l)
+        /// <summary>「JSP 3 件」「共有タグ 1 件」「6 件（JSP 5 件、共有タグ 1 件）」。</summary>
+        private static string CountOf(List<UnitResult> l)
         {
-            bool page = l.Exists(delegate(UnitResult u) { return !u.IsTag; }), tag = l.Exists(delegate(UnitResult u) { return u.IsTag; });
-            return page && tag ? "JSP・共有タグ" : tag ? "共有タグ" : "JSP";
+            int tags = l.FindAll(delegate(UnitResult u) { return u.IsTag; }).Count, pages = l.Count - tags;
+            return tags == 0 ? "JSP " + pages + " 件" : pages == 0 ? "共有タグ " + tags + " 件" : l.Count + " 件（JSP " + pages + " 件、共有タグ " + tags + " 件）";
         }
 
         private static string Names(List<UnitResult> l, int max)
@@ -567,16 +570,26 @@ namespace JspAudit
         /// <summary>「①だけ」「①と③の両方」「①②③のすべて」。</summary>
         private static string Pick(JspVariant v)
         {
-            List<string> m = new List<string>();
-            for (int i = 0; i < JspVariant.Marks.Length; i++) { if (v.Has(i)) { m.Add(JspVariant.Marks[i]); } }
-            return m.Count == 1 ? m[0] + "だけ" : m.Count == 2 ? m[0] + "と" + m[1] + "の両方" : "①②③のすべて";
+            return v.Overrides.Count == 1 ? v.Heading : v.Overrides.Count == 2 ? v.Joined + "の両方" : v.Label + "のすべて";
         }
 
-        /// <summary>基準にした設定の出所。設定ファイルの指定がなければ、実環境と違う可能性がある。</summary>
+        /// <summary>「①だけ、または②だけ」。</summary>
+        private static string Either(List<JspVariant> l) { return string.Join("、または", l.ConvertAll<string>(Pick).ToArray()); }
+
+        /// <summary>「変更前」の設定の出所。設定ファイルの指定がなければ、実環境と違う可能性がある。</summary>
         private static bool FromConfig(Lane l) { return !l.Settings.Exists(delegate(Setting x) { return x.Note == "設定ファイル未指定"; }); }
 
+        private static string Basis(Lane l)
+        {
+            return FromConfig(l) ? "「変更前」は、指定した設定ファイルの値です。"
+                : "「変更前」は、製品の既定値です。実環境で JSP 設定を変えている場合は、standalone.xml などを指定して、もう一度調査してください。";
+        }
+
+        /// <summary>推定の誤差で、成功と上限超過が入れ替わり得る幅。試験での誤差は最大 1.57%。</summary>
+        private const long EstimateMargin = Thresholds.Limit * 2 / 100;
+
         /// <summary>
-        /// 「何を設定すれば、新版で対象の JSP がコンパイルできるか」への答え。先頭の 1 文が結論で、残りは条件と補足。
+        /// 「何を設定すれば、新版で対象の JSP がコンパイルできるか」への答え。先頭の 1 文が結論で、残りは内訳と注意。
         /// </summary>
         private List<string> SettingConclusion()
         {
@@ -585,87 +598,124 @@ namespace JspAudit
             if (m == null)
             {
                 Lane l = run.NewLane;
-                r.Add(l != null && l.Requested ? nv + " の測定を始められなかったため、どの設定で成功するかは判定できません。原因は「" + S9 + "」を確認してください。"
-                    : nv + " を測定していないため、どの設定で成功するかは判定できません。" + nv + " の EAP の ZIP を指定して、もう一度調査してください。");
+                r.Add(l != null && l.Requested ? nv + " の測定を始められなかったため、どの設定で成功するかは分かりません。原因は「" + S9 + "」を確認してください。"
+                    : nv + " を測定していないため、どの設定で成功するかは分かりません。" + nv + " の EAP の ZIP を指定して、もう一度調査してください。");
                 return r;
             }
             bool est = m.Lane.Kind == Lane.Estimate;
             string success = est ? "成功する見込みです（推定）。" : "成功します（実測）。";
-            List<UnitResult> twice = m.Targets.FindAll(delegate(UnitResult u) { return u.Source != null && u.Source.AlsoJspFile != null; });
+            string failing = nv + " で失敗している ";
+            string all = m.Targets.Count > 1 ? "すべて" : "";
             int failures = m.Targets.Count + m.Others.Count + m.Outside.Count;
+            bool gap = m.Outcomes.Exists(delegate(SettingOutcome o) { return o.Unknown > 0; });
             SettingOutcome best = m.Best;
             if (failures == 0)
             {
-                r.Add(m.Compiled == 0 ? nv + " のコンパイル結果を得られなかったため、どの設定で成功するかは判定できません。"
-                    : nv + " では、現在の設定で" + (m.Unmeasured > 0 ? "測定できた " : " ") + m.Compiled + " 件すべてのコンパイルに" + success + (m.Unmeasured > 0 ? "未測定の対象は別途確認してください。" : "①②③の変更は必要ありません。"));
+                r.Add(m.Compiled == 0 ? nv + " のコンパイル結果を得られなかったため、どの設定で成功するかは分かりません。"
+                    : nv + " では、" + (m.Unmeasured > 0 ? "測定できた " : "") + m.Compiled + " 件すべてが、設定を変えなくても" + success + (m.Unmeasured > 0 ? "" : "①②③を変える必要はありません。"));
             }
             else if (m.Verdict == SettingSummary.NotCompared)
             {
-                r.Add(nv + " で " + failures + " 件が失敗しましたが、設定ごとの比較をしていないため、どの設定で成功するかは判定できません。"
-                    + (run.Options.SkipSettingComparison ? "「基準だけを測定する」（-SkipSettingComparison）の指定を外して、もう一度調査してください。" : ""));
+                r.Add(nv + " で " + failures + " 件が失敗しています。設定を変えた測定をしていないため、どの設定で成功するかは分かりません。"
+                    + (run.Options.SkipSettingComparison ? "「変更前の設定だけを測定する」（-SkipSettingComparison）の指定を外して、もう一度調査してください。" : ""));
             }
             else if (m.Verdict == SettingSummary.Unrelated)
             {
-                r.Add(nv + " で失敗した " + failures + " 件について、①②③による改善を確認できませんでした。"
-                    + (m.Others.Count > 0 ? "構文エラーや依存不足など、失敗の原因を「" + S8 + "」で確認してください。" : "web.xml の jsp-file 専用のため、サーバーの JSP 設定は適用されません。"));
+                r.Add(failing + failures + " 件は、①②③を変えても" + (gap ? "、成功を確認できませんでした。" : "成功しません。")
+                    + (m.Others.Count > 0 ? "構文エラーや依存不足など、設定とは別の原因で失敗しています。原因は「" + S8 + "」で確認してください。" : "web.xml の jsp-file 専用のページで、サーバーの JSP 設定が効かないためです。"));
+            }
+            else if (m.Verdict == SettingSummary.All && m.Minimal.Count == 1)
+            {
+                r.Add(best.Trial.Variant.Words(" と ") + " に設定すると、" + failing + CountOf(m.Targets) + "が" + all + success);
             }
             else if (m.Verdict == SettingSummary.All)
             {
-                r.Add(best.Trial.Variant.Words(" と ") + " を設定すると、" + nv + " で失敗していた " + Kinds(m.Targets) + " " + m.Targets.Count + " 件が" + (m.Targets.Count > 1 ? "すべて" : "") + success
-                    + (twice.Count > 0 ? "ただし、web.xml の jsp-file から使う経路を除きます。" : ""));
-                if (m.Minimal.Count > 1)
-                {
-                    List<string> choice = new List<string>();
-                    foreach (SettingOutcome o in m.Minimal) { choice.Add(Pick(o.Trial.Variant)); }
-                    r.Add("これ以上設定を減らすと全件成功しなくなる組み合わせは、" + string.Join("、", choice.ToArray()) + " の " + choice.Count + " 通りです。このうち、設定の数が少なく、上限までの残りが多いものを勧めています。");
-                }
+                r.Add("次の " + m.Minimal.Count + " 通りの" + (m.Minimal.Count == 2 ? "どちら" : "どれ") + "に設定しても、" + failing + CountOf(m.Targets) + "が" + all + success);
+                r.Add("推奨　" + best.Trial.Variant.Words(" と "));
+                foreach (SettingOutcome o in m.Minimal) { if (o != best) { r.Add("または　" + o.Trial.Variant.Words(" と ")); } }
+                r.Add("推奨は、変える設定が少なく、上限までの残りが多い組み合わせです。");
             }
             else if (best != null)
             {
-                r.Add(best.Trial.Variant.Words(" と ") + " を設定すると、" + nv + " で失敗した " + Kinds(m.Targets) + " " + m.Targets.Count + " 件のうち " + best.Fixed + " 件が" + success
-                    + (m.Outcomes.Exists(delegate(SettingOutcome o) { return o.Unknown > 0; }) ? "測定できていない組み合わせがあるため、全件が成功する組み合わせがあるかは判定できません。" : "全件が成功する組み合わせはありません。"));
+                r.Add(best.Trial.Variant.Words(" と ") + " に設定すると、" + failing + CountOf(m.Targets) + "のうち " + best.Fixed + " 件が" + success
+                    + (gap ? "測定できなかった組み合わせがあるため、全件が成功する組み合わせがあるかは分かりません。" : "全件が成功する組み合わせはありません。"));
             }
             else if (m.Verdict == SettingSummary.Some)
             {
-                r.Add("成功に変わる対象はありますが、新たな失敗や未測定の対象を含めると、WAR 全体で改善を確認できる設定はありません。");
+                r.Add("WAR 全体に勧められる組み合わせはありません。設定を変えると成功する対象はありますが、同じ数以上の対象が、新しく失敗するか、成否を確認できないためです。");
             }
             else
             {
-                r.Add(m.Undecided.Count > 0 ? "①②③の組み合わせで成功を確認できた JSP はありません。測定できなかった組み合わせがあるため、" + m.Undecided.Count + " 件は成功する設定がないとは言い切れません。"
-                    : "①②③のどの組み合わせでも、" + nv + " で失敗した " + Kinds(m.Targets) + " " + m.Targets.Count + " 件は成功しません。JSP 側の修正（分割など）が必要です。");
+                r.Add(m.Undecided.Count > 0 ? "①②③を変えて成功を確認できた対象はありません。測定できなかった組み合わせがあるため、" + m.Undecided.Count + " 件は、成功する設定がないとは言い切れません。"
+                    : "①②③をどう組み合わせても、" + failing + CountOf(m.Targets) + "は成功しません。JSP の修正（分割など）が必要です。");
             }
 
             if (best != null)
             {
+                // 推奨と同じ対象が成功し、新しく失敗するものも未測定もない組み合わせ。ほかの設定を加えても成功のままか、失敗に戻るかを、表を見なくても分かるようにする
+                Func<SettingOutcome, UnitResult, bool> works = delegate(SettingOutcome o, UnitResult u) { return SettingRemedy.Fixes(o.Trial, m.Outcomes[0].Trial.Find(u.Key), o.Trial.Find(u.Key)); };
+                List<SettingOutcome> same = m.Outcomes.FindAll(delegate(SettingOutcome o)
+                {
+                    return o.Trial.Variant.Mask != 0 && o.Broken.Count == 0 && o.Unknown == 0 && m.Targets.TrueForAll(delegate(UnitResult u) { return works(o, u) == works(best, u); });
+                });
+                if (same.Contains(best) && same.Count > Math.Max(1, m.Minimal.Count))
+                {
+                    r.Add((m.Verdict != SettingSummary.All ? "この " + best.Fixed + " 件が" : m.Targets.Count > 1 ? "全件が" : "") + "成功する組み合わせは、7 通りのうち次の " + same.Count + " 通りです: "
+                        + string.Join("、", same.ConvertAll<string>(delegate(SettingOutcome o) { return o.Trial.Variant.Heading; }).ToArray()) + "。");
+                }
+            }
+            if (m.Verdict == SettingSummary.Some)
+            {
+                // 勧める組み合わせで成功しないものを、「ほかの組み合わせなら成功」「どの組み合わせでも失敗」「判定できない」に分ける
+                List<UnitResult> other = m.Targets.FindAll(delegate(UnitResult u)
+                {
+                    return !m.Never.Contains(u) && !m.Undecided.Contains(u) && (best == null || !SettingRemedy.Fixes(best.Trial, m.Outcomes[0].Trial.Find(u.Key), best.Trial.Find(u.Key)));
+                });
+                if (other.Count > 0)
+                {
+                    List<string> p = other.GetRange(0, Math.Min(3, other.Count)).ConvertAll(delegate(UnitResult u) { return u.Key + "（" + Either(SettingRemedy.Least(m.Lane, u.Key)) + "）"; });
+                    r.Add((best == null ? "" : "残りのうち ") + other.Count + " 件は、" + (best == null ? "次" : "別") + "の組み合わせにすると成功します: " + string.Join("、", p.ToArray()) + (other.Count > 3 ? " ほか " + (other.Count - 3) + " 件" : "") + "。");
+                }
+                if (m.Never.Count > 0) { r.Add("①②③をどう組み合わせても成功しない " + m.Never.Count + " 件は、JSP の修正（分割など）が必要です: " + Names(m.Never, 3) + "。"); }
+                if (m.Undecided.Count > 0) { r.Add("測定できなかった組み合わせがあるため、" + m.Undecided.Count + " 件は、成功する設定があるか分かりません: " + Names(m.Undecided, 3) + "。"); }
+            }
+            if (best != null)
+            {
                 if (best.Broken.Count > 0)
                 {
-                    r.Add("ただし、この設定にすると、いま成功している " + best.Broken.Count + " 件が新しく失敗します: " + string.Join("、", best.Broken.GetRange(0, Math.Min(3, best.Broken.Count)).ToArray()) + (best.Broken.Count > 3 ? " など" : "") + "。");
+                    r.Add("注意: この設定にすると、変更前は成功している " + best.Broken.Count + " 件が新しく失敗します: " + string.Join("、", best.Broken.GetRange(0, Math.Min(3, best.Broken.Count)).ToArray()) + (best.Broken.Count > 3 ? " など" : "") + "。");
                 }
                 List<string> harm = new List<string>();
                 List<string> hurt = new List<string>();
                 foreach (SettingOutcome o in m.Outcomes)
                 {
                     if (o == best || o.Broken.Count == 0) { continue; }
-                    harm.Add(o.Trial.Variant.Label);
+                    harm.Add(o.Trial.Variant.Heading);
                     foreach (string k in o.Broken) { if (!hurt.Contains(k)) { hurt.Add(k); } }
                 }
-                if (harm.Count > 0) { r.Add((best.Broken.Count > 0 ? "ほかの組み合わせ " : "") + string.Join("、", harm.ToArray()) + " では、いま成功している " + string.Join("、", hurt.GetRange(0, Math.Min(2, hurt.Count)).ToArray()) + (hurt.Count > 2 ? " など " + hurt.Count + " 件" : "") + " が新しく失敗します。"); }
-                if (best.Unknown > 0) { r.Add("変更前または設定後の測定結果が不足し、" + best.Unknown + " 件の改善・悪化を判定できません。"); }
+                if (harm.Count > 0) { r.Add(string.Join("、", harm.ToArray()) + " に設定すると、変更前は成功している " + string.Join("、", hurt.GetRange(0, Math.Min(2, hurt.Count)).ToArray()) + (hurt.Count > 2 ? " など " + hurt.Count + " 件" : "") + " が新しく失敗します。"); }
+                if (best.Unknown > 0) { r.Add("この設定での結果を得られなかった対象が " + best.Unknown + " 件あり、その成否は分かりません。"); }
                 SettingResult near = best.Tightest;
                 if (near != null && Level.Rank(run.Options.Thresholds.Judge(near.Max.Value)) >= Level.Rank(Level.Warning))
                 {
-                    r.Add("この設定で最も上限に近いのは " + near.Key + " で、残りは " + N(near.Remaining) + " バイトです。"
+                    r.Add("この設定で上限に最も近いのは " + near.Key + " で、残りは " + N(near.Remaining) + " バイトです。"
                         + (m.Widest != null && m.Widest != best && m.Widest.Tightest.Remaining > near.Remaining
-                            ? "余裕を優先するなら、" + Pick(m.Widest.Trial.Variant) + "を設定すると残りが " + N(m.Widest.Tightest.Remaining) + " バイトに増えます。" : "")
-                        + (est && near.Remaining < Thresholds.Limit * 2 / 100 ? "推定の誤差で結果が変わる範囲なので、zip モードで実測してください。" : ""));
+                            ? Pick(m.Widest.Trial.Variant) + "を変えると、成否は同じまま、残りが " + N(m.Widest.Tightest.Remaining) + " バイトに増えます。" : ""));
                 }
             }
-            if (m.Verdict == SettingSummary.Some && m.Never.Count > 0) { r.Add("どの設定でも成功しない " + m.Never.Count + " 件は、JSP 側の修正（分割など）が必要です: " + Names(m.Never, 3) + "。"); }
-            if (m.Verdict == SettingSummary.Some && m.Undecided.Count > 0) { r.Add("測定できなかった組み合わせがあるため、" + m.Undecided.Count + " 件は成功する設定があるか判定できません: " + Names(m.Undecided, 3) + "。"); }
+            if (est)
+            {
+                // 推定値が上限のすぐ上や下にあるものは、成否そのものが実測と違い得る
+                List<string> close = new List<string>();
+                foreach (UnitResult u in m.Targets) { if (u.EstimatedOverLimit.HasValue && u.EstimatedOverLimit - Thresholds.Limit < EstimateMargin) { close.Add(u.Key + "（変更前の推定 " + N(u.EstimatedOverLimit) + " バイト）"); } }
+                if (best != null && best.Tightest != null && best.Tightest.Remaining < EstimateMargin) { close.Add(best.Tightest.Key + "（変更後の推定 " + N(best.Tightest.Max) + " バイト）"); }
+                if (close.Count > 0) { r.Add("次の JSP は推定値が上限に近く、実際の成否が推定と違う可能性があります。zip モードで実測してください: " + string.Join("、", close.GetRange(0, Math.Min(3, close.Count)).ToArray()) + (close.Count > 3 ? " ほか " + (close.Count - 3) + " 件" : "") + "。"); }
+            }
+            List<UnitResult> twice = m.Targets.FindAll(delegate(UnitResult u) { return u.Source != null && u.Source.AlsoJspFile != null; });
             if (twice.Count > 0) { r.Add(Names(twice, 2) + " は web.xml の jsp-file からも使われます。その経路にはサーバーの JSP 設定が効かないため、設定を変えても失敗が残ります。"); }
-            if (m.Targets.Count > 0 && m.Others.Count > 0) { r.Add("このほか " + m.Others.Count + " 件は、構文エラーや依存不足など設定とは別の原因で失敗しており、①②③では直りません（「" + S8 + "」）。"); }
-            if (failures > m.Outside.Count && m.Outside.Count > 0) { r.Add("このほか " + m.Outside.Count + " 件は web.xml の jsp-file 専用のページです。サーバーの JSP 設定が効かないため、①②③では直りません。"); }
-            if (m.Unmeasured > 0) { r.Add("変更前に測定できなかった対象が " + m.Unmeasured + " 件あります（「" + S8 + "」）。"); }
+            if (m.Targets.Count > 0 && m.Others.Count > 0) { r.Add("このほか " + m.Others.Count + " 件は、構文エラーや依存不足など、設定とは別の原因で失敗しています。①②③を変えても成功しません（「" + S8 + "」）。"); }
+            if (failures > m.Outside.Count && m.Outside.Count > 0) { r.Add("このほか " + m.Outside.Count + " 件は、web.xml の jsp-file 専用のページです。サーバーの JSP 設定が効かないため、①②③を変えても成功しません。"); }
+            if (m.Unmeasured > 0) { r.Add("変更前の設定で測定できなかった対象が " + m.Unmeasured + " 件あります。上の件数には含めていません（「" + S8 + "」）。"); }
             return r;
         }
 
@@ -683,99 +733,188 @@ namespace JspAudit
             return st;
         }
 
+        /// <summary>1 つの組み合わせを WAR 全体に適用したときの評価。新しく失敗する対象があれば、成功に変わる件数より先に知らせる。</summary>
         private static string Judge(SettingSummary m, SettingOutcome o)
         {
-            if (o.Trial.SameAs == JspVariant.All[0].Label) { return "設定済み"; }
-            if (m.Targets.Count == 0) { return o.Broken.Count > 0 ? "新規失敗" : o.Unknown > 0 ? "測定不足" : "変化なし"; }
-            if (o.Remaining == 0) { return "全件成功"; }
-            if (o.Unknown > 0) { return "一部未測定"; }
-            if (o.Fixed == 0) { return o.Broken.Count > 0 ? "新規失敗" : "効果なし"; }
-            return o.Left == 0 ? "新規失敗" : "一部成功";
+            if (o.Trial.Variant.Mask == 0) { return m.Targets.Count == 0 ? "—" : m.Targets.Count + " 件失敗"; }
+            if (o.Trial.SameAs == JspVariant.All[0].Label) { return "変更前と同じ"; }
+            if (o.Unknown > 0) { return "未測定あり"; }
+            if (o.Broken.Count > 0) { return "新規失敗"; }
+            return o.Fixed == 0 ? "効果なし" : o.Left == 0 ? "全件成功" : "一部成功";
         }
 
-        /// <summary>翻訳器が返した、変更なしのときの①②③の値。jsp-file 専用のページの値は使わない。</summary>
-        private static Dictionary<string, bool> Now(SettingSummary m) { return JspVariant.EffectiveValues(m.Lane.Options == null ? null : JspVariant.Effective(m.Lane.Options)); }
+        /// <summary>翻訳器が返した、変更前の①②③の値。jsp-file 専用のページの値は使わない。</summary>
+        private static Dictionary<string, bool> Now(Lane l) { return JspVariant.EffectiveValues(l.Options == null ? null : JspVariant.Effective(l.Options)); }
 
-        /// <summary>01 の「何を設定すれば成功するか」。設定の意味、組み合わせごとの成否、失敗した JSP ごとの成否を 1 か所に置く。</summary>
+        private static string Word(bool? value) { return !value.HasValue ? "—" : value.Value ? "true" : "false"; }
+
+        private static bool? Current(Dictionary<string, bool> now, int i) { return now == null ? (bool?)null : now[JspVariant.Names[i]]; }
+
+        /// <summary>設定項目 1 つの値を、変更前と 7 通りの組み合わせの順に並べる。変更前と違う値は、灰色の太字にする。</summary>
+        private static void SettingValues(Sheet s, int i, Dictionary<string, bool> now, CellStyle c)
+        {
+            c.H = 'c';
+            c.Wrap = false;
+            bool? before = Current(now, i);
+            foreach (JspVariant v in JspVariant.All)
+            {
+                bool? value = v.Has(i) ? JspVariant.Value(i) : before;
+                s.Text(Word(value), v.Has(i) && value != before ? c.With(Soft).AsBold() : c);
+            }
+        }
+
+        /// <summary>組み合わせを列に並べる表の見出し。勧める組み合わせは、色と文字の両方で示す。</summary>
+        private void CombinationHead(Sheet s, string title, SettingSummary m)
+        {
+            CellStyle g = Head();
+            CellStyle soft = g;
+            soft.Fill = Soft;
+            soft.Color = Ink;
+            s.Begin();
+            s.Text(title, soft);
+            foreach (JspVariant v in JspVariant.All)
+            {
+                bool best = m != null && m.Best != null && m.Best.Trial.Variant == v;
+                s.Text(v.Heading + (best ? "\n推奨" : ""), best ? g : soft);
+            }
+            s.End(m != null && m.Best != null ? 27 : 15);
+        }
+
+        /// <summary>この数までは JSP を 1 行ずつ載せる。超えるときは、成否の並びが同じものをまとめ、全件を 01 に収める。</summary>
+        private const int SingleRows = 10;
+
+        /// <summary>組み合わせごとの成否が同じ対象をまとめる。Key は、○と×を組み合わせの順に並べたもの。</summary>
+        private static List<KeyValuePair<string, List<UnitResult>>> Patterns(SettingSummary m, List<UnitResult> units, bool merge)
+        {
+            List<KeyValuePair<string, List<UnitResult>>> r = new List<KeyValuePair<string, List<UnitResult>>>();
+            foreach (UnitResult u in units)
+            {
+                string marks = string.Concat(m.Outcomes.ConvertAll(delegate(SettingOutcome o) { return Mark(o.Trial.Find(u.Key)); }).ToArray());
+                int at = merge ? r.FindIndex(delegate(KeyValuePair<string, List<UnitResult>> x) { return x.Key == marks; }) : -1;
+                if (at < 0) { r.Add(new KeyValuePair<string, List<UnitResult>>(marks, new List<UnitResult> { u })); } else { r[at].Value.Add(u); }
+            }
+            return r;
+        }
+
+        /// <summary>
+        /// 01 の「何を設定すれば成功するか」。結論、3 つの設定項目、全 8 通りの設定値と成否、実行するコマンドを 1 か所に置く。
+        /// 列がそのまま 1 つの設定の組み合わせなので、○が並ぶ列の上を見れば、設定する値が分かる。
+        /// </summary>
         private void SettingAnswer(Sheet s, CellStyle p, CellStyle b)
         {
             Section(s, nv + SettingTitle + (reference ? "（推定）" : ""));
             List<string> answer = SettingConclusion();
+            run.Answer.Clear();
+            run.Answer.AddRange(answer);
             for (int i = 0; i < answer.Count; i++) { Lines(s, (i == 0 ? "結論　" : "") + answer[i], i == 0 ? b : p, i == 0 ? 0 : 1); }
             SettingSummary m = run.Summary;
             if (m == null || m.Outcomes.Count == 0) { return; }
+            List<UnitResult> broken = new List<UnitResult>();
+            foreach (UnitResult u in m.Lane.Units.Values) { if (m.Outcomes.Exists(delegate(SettingOutcome o) { return o.Broken.Contains(u.Key); })) { broken.Add(u); } }
+            broken.Sort(delegate(UnitResult x, UnitResult y) { return string.CompareOrdinal(x.Key, y.Key); });
+            if (m.Targets.Count == 0 && broken.Count == 0)
+            {
+                Lines(s, "設定を変えたときのメソッド長は「" + S10 + "」で確認できます。", p, 0);
+                s.Link(S10, "A1");
+                return;
+            }
 
-            Dictionary<string, bool> now = Now(m);
-            TableHead(s, 15, s.Columns.Count, true, "変える設定", "いまの値", "変えるとどうなるか");
+            Dictionary<string, bool> now = Now(m.Lane);
+            TableHead(s, 27, s.Columns.Count, true, "変更できる設定項目", "変更前", "変更後", "単独での\n成功件数", "変更すると");
             for (int i = 0; i < JspVariant.Names.Length; i++)
             {
                 CellStyle c = Cell(i % 2 == 1);
-                // 長い設定名は列に収まらないため、単語の区切りで折り返す
-                string name = JspVariant.Marks[i] + " " + JspVariant.Assignment(i).Replace("strings-as-char", "strings-as-\nchar"), value = now == null ? "—" : now[JspVariant.Names[i]] ? "true" : "false";
+                CellStyle mid = c;
+                mid.H = 'c';
+                SettingOutcome alone = m.Outcomes.Find(delegate(SettingOutcome o) { return o.Trial.Variant.Mask == 1 << i; });
                 s.Begin();
-                s.Text(name, c.AsBold());
-                c.H = 'c';
-                s.Text(value, c);
-                CellStyle wide = CellStyle.Default;
-                s.Text(JspVariant.ShortMeanings[i], wide);
-                s.End(Height(s, new string[] { name }, 9));
+                s.Text(JspVariant.Marks[i] + " " + JspVariant.Names[i], c.AsBold());
+                s.Text(Word(Current(now, i)), mid);
+                s.Text(Word(JspVariant.Value(i)), mid.AsBold());
+                s.Text(alone.Fixed + "/" + m.Targets.Count + " 件", mid);
+                s.Text(JspVariant.Meanings[i], CellStyle.Default);
+                s.End(13.2);
             }
 
-            string[] head = new string[8];
-            head[0] = "設定の組み合わせ";
-            for (int i = 1; i < head.Length; i++) { head[i] = m.Outcomes[i].Trial.Variant.Label; }
-            TableHead(s, 15, head.Length, false, head);
+            bool some = m.Verdict == SettingSummary.All || m.Verdict == SettingSummary.Some;
+            Lines(s, "3 つの設定値の組み合わせ（全 8 通り）と結果　" + (some ? "○が並ぶ列の設定値にすると成功します。" : "") + "灰色は、変更前から変える値です。", b, 0);
+            CombinationHead(s, "設定値と結果", m);
             int row = 0;
-            Action<string, Func<SettingOutcome, string>, bool> words = delegate(string name, Func<SettingOutcome, string> f, bool strong)
+            for (int i = 0; i < JspVariant.Names.Length; i++)
             {
-                CellStyle c = Cell(row++ % 2 == 1);
-                List<string> all = new List<string> { name };
+                CellStyle c = Cell(false);
                 s.Begin();
-                s.Text(name, c.AsBold());
-                for (int i = 1; i < m.Outcomes.Count; i++)
-                {
-                    string v = f(m.Outcomes[i]);
-                    all.Add(v);
-                    CellStyle x = strong && v == "全件成功" ? c.With(Soft).AsBold() : c;
-                    x.H = 'c';
-                    s.Text(v, x);
-                }
-                s.End(Height(s, all.ToArray(), 9));
-            };
+                s.Text(JspVariant.Marks[i] + " " + JspVariant.Names[i], c.AsBold());
+                SettingValues(s, i, now, c);
+                s.End(13.2);
+            }
+            CellStyle line = Cell(row++ % 2 == 0);
+            bool wraps = false;
+            s.Begin();
+            s.Text("判定", line.AsBold());
+            foreach (SettingOutcome o in m.Outcomes)
+            {
+                string w = Judge(m, o);
+                CellStyle x = w == "全件成功" ? line.With(Soft).AsBold() : line;
+                x.H = 'c';
+                s.Text(w, x);
+                wraps |= book.Measure.Lines(w, s.Columns[1].Width, x.Size, x.Bold) > 1;
+            }
+            s.End(wraps ? 26.4 : 13.2);
             Action<string, Func<SettingOutcome, double?>> numbers = delegate(string name, Func<SettingOutcome, double?> f)
             {
-                CellStyle c = Cell(row++ % 2 == 1);
+                CellStyle c = Cell(row++ % 2 == 0);
                 s.Begin();
                 s.Text(name, c.AsBold());
-                for (int i = 1; i < m.Outcomes.Count; i++) { s.Number(f(m.Outcomes[i]), c.As(Count, 'r')); }
+                foreach (SettingOutcome o in m.Outcomes) { s.Number(f(o), c.As(Count, 'r')); }
                 s.End(13.2);
             };
-            words("判定", delegate(SettingOutcome o) { return Judge(m, o); }, true);
-            if (m.Targets.Count > 0) { numbers("成功に変わる件数（" + m.Targets.Count + " 件中）", delegate(SettingOutcome o) { return o.Fixed; }); }
-            numbers("新しく失敗する件数", delegate(SettingOutcome o) { return o.Broken.Count; });
-            numbers("成功した中で最少の残り", delegate(SettingOutcome o) { return o.Tightest == null ? null : (double?)o.Tightest.Remaining; });
-            const int max = 8;
-            List<UnitResult> shown = new List<UnitResult>(m.Targets);
-            foreach (UnitResult u in m.Lane.Units.Values) { if (m.Outcomes.Exists(delegate(SettingOutcome o) { return o.Broken.Contains(u.Key); })) { shown.Add(u); } }
-            for (int k = 0; k < shown.Count && k < max; k++)
+            if (m.Targets.Count > 0) { numbers("成功に変わる件数（" + m.Targets.Count + " 件中）", delegate(SettingOutcome o) { return o.Trial.Variant.Mask == 0 ? (double?)null : o.Fixed; }); }
+            numbers("新しく失敗する件数", delegate(SettingOutcome o) { return o.Trial.Variant.Mask == 0 ? (double?)null : o.Broken.Count; });
+            numbers("上限までの残りの最小（バイト）", delegate(SettingOutcome o) { return o.Tightest == null ? null : (double?)o.Tightest.Remaining; });
+            List<UnitResult> targets = new List<UnitResult>(m.Targets);
+            Func<UnitResult, int> rank = delegate(UnitResult u)
             {
-                UnitResult u = shown[k];
-                if (k == m.Targets.Count) { Lines(s, "いまは成功していて、設定を変えると失敗する JSP", b, 0); }
-                CellStyle c = Cell(row++ % 2 == 1);
-                s.Begin();
-                s.Text(u.Key, c.Link());
-                LinkTo04(s, u.LaneId, u.Key);
-                for (int i = 1; i < m.Outcomes.Count; i++)
+                return m.Never.Contains(u) ? 3 : m.Undecided.Contains(u) ? 2 : m.Best != null && Mark(m.Best.Trial.Find(u.Key)) == Success ? 0 : 1;
+            };
+            targets.Sort(delegate(UnitResult x, UnitResult y) { int d = rank(x).CompareTo(rank(y)); return d != 0 ? d : string.CompareOrdinal(x.Key, y.Key); });
+            MarkRows(s, m, "失敗している JSP　○ 成功　× 失敗　― 未測定", targets);
+            MarkRows(s, m, "変更前は成功していて、設定を変えると失敗する JSP", broken);
+            Lines(s, "①②③は servlet-container 全体に効くため、1 つの組み合わせを WAR 全体に適用した結果で判定しています。" + Basis(m.Lane), p, 0);
+
+            if (m.Best != null)
+            {
+                Lines(s, "推奨の設定（" + Pick(m.Best.Trial.Variant) + "）にするコマンド　jboss-cli で上から順に実行します。", b, 0);
+                CellStyle code = p;
+                code.Indent = 1;
+                // 途中で改行すると、そのままコピーして実行できない
+                foreach (string command in (m.Best.Trial.Commands + "\n" + JspVariant.Reload(m.Lane.Profile)).Split('\n'))
                 {
-                    string mark = Mark(m.Outcomes[i].Trial.Find(u.Key));
-                    s.Text(mark, MarkStyle(c, mark));
+                    s.Begin();
+                    s.Text(command, code);
+                    s.End(13.2);
                 }
-                s.End(Height(s, new string[] { u.Key }, 9));
             }
-            Lines(s, (shown.Count > 0 ? "○は成功、×は失敗、―は未測定です。" : "") + "「①②」は①と②の両方を設定した結果です。設定は servlet-container 全体に効くため、ほかの JSP への影響も数えています。残りの単位はバイトです。", p, 0);
-            Lines(s, "比較の基準は、" + (FromConfig(m.Lane) ? "指定した設定ファイルの値です。" : "製品の既定値です。実環境で JSP 設定を変えている場合は、standalone.xml などを指定して再調査してください。"), p, 0);
-            Lines(s, (shown.Count > max ? "表に載せていない " + (shown.Count - max) + " 件の成否と、" : "") + "設定するコマンドと JSP ごとの対策は「" + S11 + "」にあります。", b, 0);
+            Lines(s, "JSP ごとの対策と手順は「" + S11 + "」、JSP ごとのメソッド長は「" + S10 + "」にあります。", b, 0);
             s.Link(S11, "A1");
+        }
+
+        private void MarkRows(Sheet s, SettingSummary m, string title, List<UnitResult> units)
+        {
+            if (units.Count == 0) { return; }
+            bool merge = units.Count > SingleRows;
+            TableHead(s, 15, 1 + JspVariant.All.Length, true, title + (merge ? "（成否の並びが同じものをまとめて表示）" : ""));
+            int row = 0;
+            foreach (KeyValuePair<string, List<UnitResult>> x in Patterns(m, units, merge))
+            {
+                CellStyle c = Cell(row++ % 2 == 1);
+                string name = x.Value[0].Key + (x.Value.Count > 1 ? "\nほか " + (x.Value.Count - 1) + " 件（計 " + x.Value.Count + " 件）" : "");
+                s.Begin();
+                s.Text(name, c.Link());
+                if (x.Value.Count > 1) { s.Link(S10, "A1"); } else { LinkTo04(s, x.Value[0].LaneId, x.Value[0].Key); }
+                foreach (char mark in x.Key) { s.Text(mark.ToString(), MarkStyle(c, mark.ToString())); }
+                s.End(Height(s, new string[] { name }, 9));
+            }
         }
 
         private string Comparability()
@@ -784,14 +923,14 @@ namespace JspAudit
             if (product)
             {
                 int ok = run.Comparisons.FindAll(delegate(Comparison c) { return c.Comparable; }).Count;
-                results.Add(ok == 0 ? "両版の実測値がそろった対象がなく、差を計算できません。"
-                    : "実測値の差（" + nv + " − " + ov + "）を " + ok + " 件で計算しました。実行条件　" + Comparer.Brief(run.Conditions));
+                results.Add(ok == 0 ? "両版の実測値がそろった対象がないため、差は計算していません。"
+                    : "両版の実測値がそろった " + ok + " 件で、差（" + nv + " − " + ov + "）を計算しました。実行条件の違い: " + Comparer.Brief(run.Conditions));
             }
             if (reference)
             {
                 int count = run.Comparisons.FindAll(delegate(Comparison c) { return c.RefComparable; }).Count;
-                results.Add(count == 0 ? "両版の推定値がそろった対象がなく、差を計算できません。"
-                    : "推定値の差（" + nv + " − " + ov + "）を " + count + " 件で計算しました。");
+                results.Add(count == 0 ? "両版の推定値がそろった対象がないため、差は計算していません。"
+                    : "両版の推定値がそろった " + count + " 件で、差（" + nv + " − " + ov + "）を計算しました。");
             }
             return results.Count == 0 ? "比較できる版別の結果がありません。" : string.Join("　", results.ToArray());
         }
@@ -815,8 +954,8 @@ namespace JspAudit
             if (n > 0) { return; }
             int measured = 0;
             foreach (Lane x in run.Lanes) { foreach (UnitResult u in x.Units.Values) { if (u.State == State.Measured) { measured++; } } }
-            Lines(s, measured == 0 ? "メソッド長を確認できた対象がないため、優先順位を付けられません。「未測定・失敗の理由と再調査の方法」を確認してください。"
-                : "優先順位を判定できた対象の中に、注意以上のものはありません。未測定や失敗の詳細は「08_エラー・未測定」を確認してください。", p, 0);
+            Lines(s, measured == 0 ? "メソッド長を測定できた対象がないため、優先順位を付けられません。下の「測定できなかった対象と対処」を確認してください。"
+                : "測定できた対象は、どれも上限まで余裕があります（注意以上はありません）。測定できなかった対象は「" + S8 + "」で確認してください。", p, 0);
         }
 
         private static string Paths(List<Comparison> l, int max)
@@ -828,7 +967,7 @@ namespace JspAudit
 
         private void Answers(Sheet s, CellStyle p, CellStyle b)
         {
-            Lines(s, "1. 旧版では上限内に収まり、新版で上限を超える JSP", b, 0);
+            Lines(s, "1. " + ov + " では成功し、" + nv + " で上限を超える JSP", b, 0);
             if (product || !reference) { Lines(s, NewOverSummary(ranked, false), p, 1); }
             if (reference) { Lines(s, NewOverSummary(refRanked, true), p, 1); }
 
@@ -836,25 +975,25 @@ namespace JspAudit
             if (product || !reference) { Lines(s, NearSummary(ranked, false), p, 1); }
             if (reference) { Lines(s, NearSummary(refRanked, true), p, 1); }
 
-            Lines(s, "3. 注意以上のメソッドの場所と主な取込元", b, 0);
+            Lines(s, "3. 上限に近いメソッドの場所と、命令が多いファイル", b, 0);
             Lines(s, AreaSummary(), p, 1);
 
             if (reference)
             {
-                Lines(s, "4. 推定結果を実測で確認したい JSP", b, 0);
+                Lines(s, "4. 実測で確かめたい JSP", b, 0);
                 List<Comparison> verify = refRanked.FindAll(delegate(Comparison c) { return c.RefPriority >= 1 && c.RefPriority <= 4; });
                 if (verify.Count > 0)
                 {
-                    Lines(s, verify.Count + " 件　" + Paths(verify, 3) + "（「03_優先調査」の「区分」が「推定」の行を参照）", p, 1);
+                    Lines(s, verify.Count + " 件あります: " + Paths(verify, 3) + "（「" + S3 + "」の「区分」が「推定」の行）", p, 1);
                 }
                 else
                 {
                     bool any = refRanked.Exists(delegate(Comparison c) { return c.RefFocus != null && c.RefFocus.Max.HasValue; });
-                    Lines(s, any ? "推定結果に基づいて優先的に実測を勧める対象はありません。"
+                    Lines(s, any ? "推定値が上限に近い JSP はありません。"
                         : "メソッド長を推定できた対象がありません。原因は「08_エラー・未測定」で確認してください。", p, 1);
                 }
             }
-            Lines(s, (reference ? "5. " : "4. ") + "未測定・失敗の理由と再調査の方法", b, 0);
+            Lines(s, (reference ? "5. " : "4. ") + "測定できなかった対象と対処", b, 0);
             foreach (string g in Gaps()) { Lines(s, g, p, 1); }
         }
 
@@ -868,14 +1007,14 @@ namespace JspAudit
                 else if (estimated ? c.RefComparable : c.Comparable) { checkedCount++; }
             }
             string label = estimated ? "推定" : "実測";
-            if (checkedCount == 0) { return label + "で判定できる対象がありません。両版の結果を確認してください。"; }
-            return label + "で判定できた " + checkedCount + " 件のうち " + over.Count + " 件が該当します。" + (over.Count > 0 ? "　" + Paths(over, 3) : "");
+            if (checkedCount == 0) { return label + "で比べられる対象がありません。両版の結果を確認してください。"; }
+            return label + "で判定できた " + checkedCount + " 件のうち、" + (over.Count > 0 ? over.Count + " 件が該当します: " + Paths(over, 3) : "該当するものはありません。");
         }
 
         private string NearSummary(List<Comparison> l, bool r)
         {
             string head = r ? "推定　" : "実測　";
-            if (!r && !product) { return "版別のメソッド長が得られなかったため、残りを計算できません。"; }
+            if (!r && !product) { return "版ごとのメソッド長が得られなかったため、残りは分かりません。"; }
             int danger = 0, warn = 0, notice = 0;
             UnitResult min = null;
             Comparison grow = null;
@@ -889,9 +1028,9 @@ namespace JspAudit
                 long? g = grow == null ? null : (r ? grow.RefDiffMax : grow.DiffMax);
                 if (d.HasValue && d.Value > 0 && (!g.HasValue || d > g)) { grow = c; }
             }
-            if (min == null) { return head + "残りを計算できる対象がありません。"; }
+            if (min == null) { return head + "メソッド長を測定できた対象がないため、残りは分かりません。"; }
             string t = head + "危険 " + danger + " 件、警告 " + warn + " 件、注意 " + notice + " 件。上限に最も近いのは " + min.Key + "（" + LaneTitle(min.LaneId) + "、残り " + N(min.Remaining) + " バイト）です。";
-            if (grow != null) { t += "新版で最も増えたのは " + grow.Key + " です（+" + N(r ? grow.RefDiffMax : grow.DiffMax) + " バイト）。"; }
+            if (grow != null) { t += nv + " で最も増えたのは " + grow.Key + " です（+" + N(r ? grow.RefDiffMax : grow.DiffMax) + " バイト）。"; }
             return t;
         }
 
@@ -914,7 +1053,7 @@ namespace JspAudit
             }
             if (area.Count == 0)
             {
-                return "注意以上のメソッドで、場所を特定できたものはありません。";
+                return "上限に近いメソッド（注意以上）はありません。";
             }
             List<string> a = new List<string>();
             foreach (KeyValuePair<string, int> k in area) { a.Add(k.Key + " " + k.Value + " 件"); }
@@ -922,7 +1061,7 @@ namespace JspAudit
             f.Sort(delegate(KeyValuePair<string, long> x, KeyValuePair<string, long> y) { return y.Value.CompareTo(x.Value); });
             List<string> t = new List<string>();
             for (int i = 0; i < f.Count && i < 2; i++) { t.Add(f[i].Key + "（" + N(f[i].Value) + " バイト分）"); }
-            return string.Join("、", a.ToArray()) + "。" + (t.Count > 0 ? "命令が多い取込元: " + string.Join("、", t.ToArray()) + "。" : "");
+            return string.Join("、", a.ToArray()) + "。" + (t.Count > 0 ? "命令が多いファイル: " + string.Join("、", t.ToArray()) + "。" : "");
         }
 
         private List<string> Gaps()
@@ -945,6 +1084,8 @@ namespace JspAudit
                     ? "今回は既存の class やログを使いました。再コンパイルするには、信頼できる WAR と JDK 17 以上を指定してください。"
                     : Requirement);
             }
+            List<KeyValuePair<string, List<string>>> same = new List<KeyValuePair<string, List<string>>>();
+            bool dependency = false;
             foreach (Lane main in run.Lanes)
             {
                 if (!Ran(main) && main.Kind != Lane.Existing)
@@ -964,17 +1105,20 @@ namespace JspAudit
                     n[k] = v + 1;
                     total++;
                 }
-                if (total > 0)
-                {
-                    List<KeyValuePair<string, int>> w = new List<KeyValuePair<string, int>>(n);
-                    w.Sort(delegate(KeyValuePair<string, int> a, KeyValuePair<string, int> b) { int x = b.Value.CompareTo(a.Value); return x != 0 ? x : string.CompareOrdinal(a.Key, b.Key); });
-                    List<string> t = new List<string>();
-                    foreach (KeyValuePair<string, int> k in w) { t.Add(k.Key + " " + k.Value + " 件"); }
-                    r.Add(main.Title + " で測定を完了できなかった対象は " + total + " 件です（" + string.Join("、", t.ToArray()) + "）。対処方法は「08_エラー・未測定」を参照してください。");
-                    if (n.ContainsKey(Classifier.Dependency) || n.ContainsKey(Classifier.Tld)) { r.Add("不足しているクラスや TLD を含む JAR を「追加依存 JAR」に指定し、再測定してください。"); }
-                }
+                if (total == 0) { continue; }
+                List<KeyValuePair<string, int>> w = new List<KeyValuePair<string, int>>(n);
+                w.Sort(delegate(KeyValuePair<string, int> a, KeyValuePair<string, int> b) { int x = b.Value.CompareTo(a.Value); return x != 0 ? x : string.CompareOrdinal(a.Key, b.Key); });
+                List<string> t = new List<string>();
+                foreach (KeyValuePair<string, int> k in w) { t.Add(k.Key + " " + k.Value + " 件"); }
+                string what = total + " 件を測定できませんでした（" + string.Join("、", t.ToArray()) + "）。";
+                // 両版で内訳が同じなら 1 つの文にまとめる
+                int at = same.FindIndex(delegate(KeyValuePair<string, List<string>> x) { return x.Key == what; });
+                if (at < 0) { same.Add(new KeyValuePair<string, List<string>>(what, new List<string> { main.Title })); } else { same[at].Value.Add(main.Title); }
+                dependency |= n.ContainsKey(Classifier.Dependency) || n.ContainsKey(Classifier.Tld);
             }
-            if (r.Count == 0) { r.Add("未測定・部分測定の対象はなく、上限超過以外のエラーもありません。上限超過の件数は下の集計表で確認できます。"); }
+            foreach (KeyValuePair<string, List<string>> x in same) { r.Add(string.Join("、", x.Value.ToArray()) + " で" + (x.Value.Count > 1 ? "、それぞれ " : " ") + x.Key); }
+            if (same.Count > 0) { r.Add("対象ごとの原因と対処は「" + S8 + "」にあります。" + (dependency ? "不足しているクラスや TLD は、それを含む JAR を「追加依存 JAR」に指定すると補えます。" : "")); }
+            if (r.Count == 0) { r.Add("ありません。上限超過のほかは、すべて測定できました。"); }
             return r;
         }
 
@@ -1001,7 +1145,7 @@ namespace JspAudit
 
         private void Totals(Sheet s)
         {
-            TableHead(s, "測定方式／対象", "対象数", "完全測定", "完全測定率", "上限超過", "その他の失敗", "部分測定", "未測定", "対象外", "合計");
+            TableHead(s, "測定方式／対象", "対象数", "完全測定", "完全\n測定率", "上限超過", "その他の\n失敗", "部分測定", "未測定", "対象外", "合計");
             bool alt = false;
             foreach (Lane l in run.Lanes)
             {
@@ -1035,7 +1179,7 @@ namespace JspAudit
                 }
             }
             bool any = false;
-            TableHead(s, "危険度（ページ＋共有タグ）", Level.Over, Level.Danger, Level.Warning, Level.Notice, Level.Normal, Level.Unknown, "最小の残り");
+            TableHead(s, "危険度（ページ＋共有タグ）", Level.Over, Level.Danger, Level.Warning, Level.Notice, Level.Normal, Level.Unknown, "最小の\n残り");
             foreach (Lane l in run.Lanes)
             {
                 if (!l.Requested || l.Units.Count == 0) { continue; }
@@ -1082,7 +1226,7 @@ namespace JspAudit
             if (all.Count > 0)
             {
                 Section(s, "上限までの残りが少ない JSP（上位 10 件" + (r ? "・推定値" : "") + "）");
-                TableHead(s, "測定方式", "残り", "最大メソッド", "使用率", "危険度", "旧版との差", "JSP");
+                TableHead(s, "測定方式", "残り", "最大\nメソッド長", "使用率", "危険度", ov + "\nとの差", "JSP");
             }
             all.Sort(delegate(KeyValuePair<UnitResult, long?> a, KeyValuePair<UnitResult, long?> b)
             {
@@ -1396,7 +1540,8 @@ namespace JspAudit
             string how = u.Area != null && u.Area.StartsWith(Areas.Service, StringComparison.Ordinal) ? "_jspService を短くするには、静的 include を動的 include に変更する方法や、繰り返し部分をタグにまとめる方法があります。"
                 : (u.Area != null && u.Area.StartsWith(Areas.Helper, StringComparison.Ordinal) ? "カスタムタグの本文を、入れ子のタグや固定文字列ごとに分割してください。"
                 : (u.Area != null && u.Area.StartsWith(Areas.Tag, StringComparison.Ordinal) ? "このタグファイルの分割を検討してください。変更は利用するすべてのページに影響します。"
-                : (u.Area != null && u.Area.StartsWith(Areas.Declared, StringComparison.Ordinal) ? "JSP 宣言部（<%! %>）のメソッドを Java クラスに移すことを検討してください。" : "このメソッドの生成元になった JSP の記述を確認してください。")));
+                : (u.Area != null && u.Area.StartsWith(Areas.Declared, StringComparison.Ordinal) ? "JSP 宣言部（<%! %>）のメソッドを Java クラスに移すことを検討してください。"
+                : u.Area != null && u.Area.IndexOf(Areas.Init, StringComparison.Ordinal) >= 0 ? "JSP 宣言部（<%! %>）で初期値を並べている配列や表を、Java クラスや設定ファイルに移すことを検討してください。" : "このメソッドの生成元になった JSP の記述を確認してください。")));
             return big + how;
         }
 
@@ -1802,12 +1947,12 @@ namespace JspAudit
                 foreach (SettingTrial t in l.Trials)
                 {
                     int other = t.Pages - t.Succeeded - t.Failed;
-                    string counts = "JSP " + t.Pages + " 件: 成功 " + t.Succeeded + " 件、失敗 " + t.Failed + " 件" + (t.Regressions > 0 ? "（うち、変更なしなら成功するもの " + t.Regressions + " 件）" : "")
-                        + (other > 0 ? "、未測定など " + other + " 件" : "");
-                    string item = "設定の比較　" + t.Variant.Heading;
+                    string counts = "JSP " + t.Pages + " 件: 成功 " + t.Succeeded + " 件、失敗 " + t.Failed + " 件" + (t.Regressions > 0 ? "（うち、変更前は成功するもの " + t.Regressions + " 件）" : "")
+                        + (other > 0 ? "、部分測定または未測定 " + other + " 件" : "");
+                    string item = "JSP 設定の比較　" + t.Variant.Heading;
                     row(l.Title, item + (t.Status == "完了" ? "" : "　" + t.Status), counts + (t.Reason == null ? "" : "\n" + t.Reason),
-                        t.Variant.Mask == 0 ? "上に挙げた JSP 設定のまま測定した結果です。ほかの組み合わせは、この結果と比べます。"
-                            : t.SameAs != null ? "①②③の値が「" + (t.SameAs == JspVariant.All[0].Label ? JspVariant.All[0].Heading : t.SameAs) + "」と同じになるため、その結果を使いました。"
+                        t.Variant.Mask == 0 ? "上に挙げた JSP 設定のまま測定した結果です。ほかの組み合わせは、この結果と比べています。"
+                            : t.SameAs != null ? "①②③の値が「" + JspVariant.HeadingOf(t.SameAs) + "」と同じになるため、その結果を載せています。"
                             : t.Variant.Words("、") + (t.LogPath == null ? "" : "\nログ　" + Path.GetFileName(t.LogPath)));
                     if (t.Variant.Mask != 0) { foreach (string warning in t.Warnings) { row(l.Title, item + "　警告", warning, null); } }
                 }
@@ -1824,78 +1969,149 @@ namespace JspAudit
 
         private string NoTrials()
         {
-            return run.Options.SkipSettingComparison ? "「基準だけを測定する」（-SkipSettingComparison）が指定されたため、設定を変えた結果はありません。"
+            return run.Options.SkipSettingComparison ? "「変更前の設定だけを測定する」（-SkipSettingComparison）が指定されたため、設定を変えた結果はありません。"
                 : "設定を変えた結果はありません。比較するには、JDK と信頼できる WAR を指定してください。実測には対象版の EAP の ZIP も必要です。";
         }
 
+        /// <summary>シートの 1 行目と、その下の説明。</summary>
+        private void Title(Sheet s, string title, params string[] notes)
+        {
+            CellStyle t = CellStyle.Default;
+            t.Bold = true;
+            t.Size = 12;
+            s.Begin();
+            s.Text(title, t);
+            s.End(20);
+            CellStyle n = CellStyle.Default;
+            n.Color = Mid;
+            foreach (string note in notes)
+            {
+                s.Begin();
+                s.Text(note, n);
+                s.End(14);
+            }
+        }
+
+        /// <summary>
+        /// 表の上に、列ごとの設定値（3 行）と成功する件数を置く。1 つの列が 1 つの設定の組み合わせになり、
+        /// どの列にすれば成功するかと、そのときに設定する値を、同じ列の上下で読める。
+        /// </summary>
         private Sheet NewSettingSheet(int part)
         {
             Lane main = NewTrials ?? OldTrials, other = NewTrials == null ? null : OldTrials;
+            string v = main == null || main == NewTrials ? nv : ov;
             Sheet s = book.Add(part == 1 ? S10 : S10 + "(" + part + ")");
-            string v = NewTrials != null || main == null ? nv : ov;
-            s.Col("対象の JSP", 40).Col(v + " の結果のまとめ", 40);
-            List<string> groups = new List<string> { null, null };
-            foreach (Lane l in other == null ? new Lane[] { main } : new Lane[] { main, other })
-            {
-                string version = l == main ? v : ov;
-                foreach (JspVariant x in JspVariant.All) { s.Col(version + "\n" + x.Heading, 11); groups.Add(version + " の最大メソッド長（バイト）"); }
-                if (l == main && other != null) { s.Col(ov + " からの増減", 11); groups.Add("変更なし"); }
-            }
-            string note = "JSP・共有タグごとの最大メソッド長です。上限は 65,535 バイトです。「結果のまとめ」をクリックすると「" + S13 + "」の該当箇所に移動します。"
-                + "\n「上限超過」と「エラー」は失敗です。濃い枠で囲んだ太字の数値は、その設定で失敗から成功に変わったことを示します。"
-                + "\n① mapped-file=false　② generate-strings-as-char-arrays=true　③ tag-pooling=false　「①②」は両方を設定した結果です。設定の選び方は「" + S11 + "」にあります。";
-            // 版の途中で改ページせず、旧版の 8 列をまとめて次のページに送る
-            if (other != null) { s.BreakAfter = 2 + JspVariant.All.Length + 1; }
-            Header(s, note, groups.ToArray(), 1);
+            s.Col("対象の JSP", 36).Col("この JSP を成功させる設定", 41);
+            foreach (JspVariant x in JspVariant.All) { s.Col(x.Heading, 10.5); }
+            s.Col("最も短くなる設定\n（増減）", 17);
+            if (other != null) { s.Col(ov + "\n（変更前）", 10.5).Col("版による増減\n（変更前）", 13); }
+            s.TitleCols = 1;
+            s.Paginate(68);
+            List<string> notes = new List<string> {
+                "1 行が 1 つの JSP（または共有タグ）、列が 3 つの JSP 設定の組み合わせ（全 8 通り）です。数値は、その設定でコンパイルしたときの最大メソッド長（バイト）です。",
+                "65,535 バイト以下なら成功です。「上限超過」と「エラー」は失敗です。灰色の太字は、変更前は失敗していて、その設定にすると成功することを示します。" + (reference ? EstimateNote : ""),
+                "「この JSP を成功させる設定」をクリックすると、長さが変わる理由（「" + S13 + "」）に移動します。設定を変える手順は「" + S11 + "」にあります。"
+            };
+            Title(s, "JSP 設定を変えたときの、JSP ごとのコンパイル結果（" + v + "）", notes.ToArray());
+            if (main != null) { Legend(s, main); }
+            s.Begin();
+            List<string> heads = new List<string>();
+            foreach (Sheet.Column c in s.Columns) { heads.Add(c.Header); s.Text(c.Header, Head()); }
+            s.End(Math.Max(28, Height(s, heads.ToArray(), 9.6) + 4));
+            s.HeaderRow = s.FreezeRow = s.RowCount;
+            // 印刷の各ページでも、列がどの設定かを読めるようにする
+            s.TitleTop = 2 + notes.Count;
+            s.FreezeCol = 1;
+            s.Filter = true;
             return s;
         }
 
-        /// <summary>1 つの JSP について、設定を変えたときの成否と長さの変化を 1 文にする。</summary>
-        /// <remarks>Key は並べる順番。設定で成否が変わるものを先に、設定と関係のない失敗を最後にする。</remarks>
-        private KeyValuePair<int, string> SettingText(Lane lane, string key)
+        private void Legend(Sheet s, Lane main)
+        {
+            SettingSummary m = run.Summary != null && run.Summary.Lane == main ? run.Summary : null;
+            Dictionary<string, bool> now = Now(main);
+            CellStyle g = Head();
+            g.Fill = g.Border = Mid;
+            s.Begin();
+            s.Text("設定項目", g);
+            s.Text("変更すると", g);
+            foreach (JspVariant v in JspVariant.All)
+            {
+                bool best = m != null && m.Best != null && m.Best.Trial.Variant == v;
+                s.Text(v.Heading + (best ? "\n推奨" : ""), best ? Head() : g);
+            }
+            for (int i = 2 + JspVariant.All.Length; i < s.Columns.Count; i++) { s.Blank(g); }
+            s.End(m != null && m.Best != null ? 27 : 15);
+            CellStyle c = Cell(false);
+            c.Wrap = false;
+            for (int i = 0; i < JspVariant.Names.Length; i++)
+            {
+                s.Begin();
+                s.Text(JspVariant.Marks[i] + " " + JspVariant.Names[i], c.AsBold());
+                s.Text(JspVariant.Meanings[i], c);
+                SettingValues(s, i, now, c);
+                s.End(13.2);
+            }
+            List<UnitResult> units = new List<UnitResult>();
+            foreach (UnitResult u in main.Units.Values) { if (u.State != State.Excluded) { units.Add(u); } }
+            s.Begin();
+            s.Text("成功する件数", c.AsBold());
+            s.Text("全 " + units.Count + " 件のうち", c);
+            foreach (JspVariant v in JspVariant.All)
+            {
+                SettingTrial t = TrialOf(main, v);
+                int ok = units.FindAll(delegate(UnitResult u) { SettingResult r = t.Find(u.Key); return r != null && r.Compiled == true; }).Count;
+                s.Number(ok, c.As(Count, 'r').AsBold());
+            }
+            s.End(13.2);
+        }
+
+        /// <summary>1 つの JSP について、「何を設定すれば成功するか」を短い文にする。</summary>
+        /// <remarks>Key は並べる順番。設定で成功に変わるものを先に、設定とは別の原因の失敗を後にする。</remarks>
+        private static KeyValuePair<int, string> Cure(Lane lane, string key)
         {
             UnitResult unit = lane.Find(key);
             SettingResult basis = lane.Trials[0].Find(key);
-            if (basis == null || !basis.Compiled.HasValue) { return new KeyValuePair<int, string>(6, "測定できていません"); }
-            bool outside = basis.JspFileOnly;
-            List<JspVariant> good = new List<JspVariant>(), bad = new List<JspVariant>();
-            SettingTrial shortest = null;
-            int known = 0, partial = 0;
+            if (basis == null || !basis.Compiled.HasValue) { return new KeyValuePair<int, string>(6, "変更前を測定できず、判定できない"); }
+            List<string> bad = new List<string>();
+            int unknown = 0;
             foreach (SettingTrial t in lane.Trials)
             {
                 if (t.Variant.Mask == 0) { continue; }
                 SettingResult r = t.Find(key);
-                if (r == null || !r.Compiled.HasValue) { continue; }
-                known++;
-                if (r.Compiled.Value && !r.Complete) { partial++; }
-                if (SettingRemedy.Fixes(t, basis, r)) { good.Add(t.Variant); }
-                if (!r.Compiled.Value) { bad.Add(t.Variant); }
-                if (r.Complete && (shortest == null || r.Max < shortest.Find(key).Max)) { shortest = t; }
+                if (r == null || !r.Compiled.HasValue) { unknown++; } else if (!r.Compiled.Value) { bad.Add(t.Variant.Heading); }
             }
-            int missing = JspVariant.All.Length - 1 - known;
-            string s = (missing > 0 ? "（未測定 " + missing + " 通り）" : "") + (partial > 0 ? "（部分測定 " + partial + " 通り）" : "") + (reference ? "（推定）" : "");
-            if (!basis.Compiled.Value)
+            string rest = unknown > 0 ? "（未測定 " + unknown + " 通り）" : "";
+            if (basis.Compiled.Value)
             {
-                if (outside) { return new KeyValuePair<int, string>(2, "失敗。jsp-file 専用で設定が効かない" + s); }
-                if (good.Count == 0)
-                {
-                    string cause = basis.State == State.TooLong ? "メソッド長の上限超過" : unit != null && unit.Diagnostics.Count > 0 ? unit.Diagnostics[0].Category : "エラー";
-                    return new KeyValuePair<int, string>(unit != null && SettingSummary.Limit(lane, unit, 0) ? 1 : 5, (bad.Count == JspVariant.All.Length - 1 ? "どの設定でも失敗（" : "変更前は失敗。改善を確認できず（") + cause + "）" + s);
-                }
-                // 部分集合で成功するものだけを残す（①で成功するなら、①②は挙げない）
-                List<string> least = new List<string>();
-                foreach (JspVariant v in good) { if (!good.Exists(delegate(JspVariant x) { return x != v && (x.Mask & v.Mask) == x.Mask; })) { least.Add(Pick(v)); } }
-                return new KeyValuePair<int, string>(0, "成功に変わる: " + string.Join("、または ", least.ToArray()) + s);
+                if (basis.JspFileOnly) { return new KeyValuePair<int, string>(4, "変更不要（jsp-file 専用で、設定の対象外）"); }
+                return bad.Count > 0 ? new KeyValuePair<int, string>(3, "変更不要。" + string.Join("、", bad.ToArray()) + " にすると失敗" + rest) : new KeyValuePair<int, string>(4, "変更不要" + rest);
             }
-            if (outside) { return new KeyValuePair<int, string>(4, "成功。jsp-file 専用で設定は効かない" + s); }
-            if (bad.Count > 0)
+            if (basis.JspFileOnly) { return new KeyValuePair<int, string>(2, "なし（jsp-file 専用で、設定の対象外）"); }
+            List<JspVariant> least = SettingRemedy.Least(lane, key);
+            if (least.Count > 0) { return new KeyValuePair<int, string>(0, Either(least) + rest); }
+            if (unit != null && SettingSummary.Limit(lane, unit, 0)) { return new KeyValuePair<int, string>(1, unknown > 0 ? "見つからない" + rest : "なし。JSP の修正が必要（" + Cause(unit) + "）"); }
+            return new KeyValuePair<int, string>(5, "なし。設定とは別の原因（" + Cause(unit) + "）" + rest);
+        }
+
+        private static string Cause(UnitResult u)
+        {
+            return u == null ? "エラー" : u.State == State.TooLong ? "上限超過" : u.Diagnostics.Count > 0 ? u.Diagnostics[0].Category : u.State;
+        }
+
+        /// <summary>完全に測定できた組み合わせのうち、最大メソッドが最も短くなるもの。短くならなければ null。</summary>
+        private static string Shortest(Lane lane, string key)
+        {
+            SettingResult basis = lane.Trials[0].Find(key);
+            SettingTrial best = null;
+            foreach (SettingTrial t in lane.Trials)
             {
-                List<string> l = bad.ConvertAll(delegate(JspVariant v) { return v.Label; });
-                return new KeyValuePair<int, string>(3, "いまは成功。" + string.Join("、", l.ToArray()) + " にすると失敗" + s);
+                SettingResult r = t.Find(key);
+                if (t.Variant.Mask != 0 && r != null && r.Complete && !r.JspFileOnly && (best == null || r.Max < best.Find(key).Max)) { best = t; }
             }
-            long? change = shortest == null ? null : shortest.Find(key).DiffMax;
-            string status = missing == 0 ? "どの設定でも成功" : known == 0 ? "変更前は成功" : "測定できた設定ではすべて成功";
-            return new KeyValuePair<int, string>(4, status + (change < 0 ? (partial + missing == 0 ? "。最短は " : "。完全測定の範囲で最短は ") + shortest.Variant.Label + "（" + N(-change) + " バイト減）" : "") + s);
+            if (best == null || basis == null) { return null; }
+            long? change = best.Find(key).DiffMax;
+            return change.HasValue ? change < 0 ? best.Variant.Heading + "（" + N(change) + "）" : null : best.Variant.Heading;
         }
 
         private void LengthCell(Sheet s, SettingResult r, SettingTrial trial, SettingResult basis, CellStyle st)
@@ -1909,7 +2125,6 @@ namespace JspAudit
             }
             CellStyle n = st.As(Count, 'r');
             if (trial.Variant.Mask != 0 && SettingRemedy.Fixes(trial, basis, r)) { n = n.With(Soft).AsBold(); n.Border = Ink; }
-            else if (trial.Variant.Mask == 0) { n = n.AsBold(); }
             if (r.Complete) { s.Number(r.Max, n); }
             else { n = st; n.H = 'r'; s.Text("一部 " + N(r.Max), n); }
         }
@@ -1922,43 +2137,41 @@ namespace JspAudit
             Sheet reasons = NewReasonSheet(reasonPart);
             if (main == null) { Empty(s, NoTrials()); Empty(reasons, NoTrials()); return; }
             List<KeyValuePair<Comparison, KeyValuePair<int, string>>> list = new List<KeyValuePair<Comparison, KeyValuePair<int, string>>>();
-            foreach (Comparison c in reference ? refRanked : ranked) { list.Add(new KeyValuePair<Comparison, KeyValuePair<int, string>>(c, SettingText(main, c.Key))); }
-            List<KeyValuePair<Comparison, string>> sorted = new List<KeyValuePair<Comparison, string>>();
+            foreach (Comparison c in reference ? refRanked : ranked) { list.Add(new KeyValuePair<Comparison, KeyValuePair<int, string>>(c, Cure(main, c.Key))); }
             for (int k = 0; k <= 6; k++)
             {
-                foreach (KeyValuePair<Comparison, KeyValuePair<int, string>> x in list) { if (x.Value.Key == k) { sorted.Add(new KeyValuePair<Comparison, string>(x.Key, x.Value.Value)); } }
-            }
-            foreach (KeyValuePair<Comparison, string> pair in sorted)
-            {
-                Comparison c = pair.Key;
-                if (s.RowCount + 1 > Sheet.MaxRows) { s = NewSettingSheet(++part); }
-                if (reasons.RowCount + (JspVariant.All.Length - 1) * (other == null ? 1 : 2) > Sheet.MaxRows)
+                foreach (KeyValuePair<Comparison, KeyValuePair<int, string>> x in list)
                 {
-                    reasons = NewReasonSheet(++reasonPart);
+                    if (x.Value.Key != k) { continue; }
+                    string key = x.Key.Key, text = x.Value.Value, shortest = Shortest(main, key);
+                    if (s.RowCount + 1 > Sheet.MaxRows) { s = NewSettingSheet(++part); }
+                    if (reasons.RowCount + (JspVariant.All.Length - 1) * (other == null ? 1 : 2) > Sheet.MaxRows) { reasons = NewReasonSheet(++reasonPart); }
+                    CellStyle st = Cell(count++ % 2 == 1);
+                    SettingResult basis = main.Trials[0].Find(key);
+                    s.Begin();
+                    s.Text(key, st.Link());
+                    LinkTo04(s, main.Id, key);
+                    s.Text(text, (k == 0 ? st.AsBold() : st).Link());
+                    s.Link(reasons.Name, "A" + (reasons.RowCount + 1));
+                    ReasonRows(reasons, main, key);
+                    foreach (JspVariant v in JspVariant.All) { SettingTrial t = TrialOf(main, v); LengthCell(s, t.Find(key), t, basis, st); }
+                    s.Text(shortest, st);
+                    if (other != null)
+                    {
+                        ReasonRows(reasons, other, key);
+                        SettingTrial t = other.Trials[0];
+                        LengthCell(s, t.Find(key), t, null, st);
+                        s.Number(basis == null ? null : basis.DiffVersions, st.As(Signed, 'r'));
+                    }
+                    s.End(Height(s, new string[] { key, text }, 9));
                 }
-                CellStyle st = Cell(count++ % 2 == 1);
-                string text = pair.Value;
-                s.Begin();
-                s.Text(c.Key, st.Link());
-                LinkTo04(s, main.Id, c.Key);
-                s.Text(text, (text.StartsWith("成功に変わる", StringComparison.Ordinal) ? st.AsBold() : st).Link());
-                s.Link(reasons.Name, "A" + (reasons.RowCount + 1));
-                foreach (Lane l in new Lane[] { main, other })
-                {
-                    if (l == null) { continue; }
-                    ReasonRows(reasons, l, c.Key);
-                    SettingResult basis = l.Trials[0].Find(c.Key);
-                    foreach (JspVariant v in JspVariant.All) { SettingTrial t = TrialOf(l, v); LengthCell(s, t.Find(c.Key), t, basis, st); }
-                    if (l == main && other != null) { s.Number(basis == null ? null : basis.DiffVersions, st.As(Signed, 'r')); }
-                }
-                s.End(Height(s, new string[] { c.Key, text }, 9));
             }
             if (count == 0) { Empty(s, "比較する JSP はありません。"); Empty(reasons, "比較する JSP はありません。"); }
         }
 
         // ---- 11 ----
 
-        private const double LandscapeWidth = 196;
+        private const double LandscapeWidth = 192;
 
         private static CellStyle Plain(bool bold)
         {
@@ -1967,88 +2180,39 @@ namespace JspAudit
             return s;
         }
 
+        /// <summary>
+        /// 何をすればよいかを、結論、設定を変える手順、ほかの組み合わせを選ぶときの比較、JSP ごとの対策の順に示す。
+        /// </summary>
         private void RemedySheet()
         {
             Sheet s = book.Add(S11);
             SettingSummary m = run.Summary;
             bool compared = m != null && m.Outcomes.Count > 0;
-            s.Col("対象の JSP", 40).Col("失敗の原因", 18).Col("設定で直るか", 12).Col("勧める設定", 30).Col("設定後の\nメソッド長", 11).Col("設定後の\n残り", 10);
-            foreach (JspVariant v in JspVariant.All) { if (v.Mask != 0) { s.Col(v.Label, v.Overrides.Count == 3 ? 7 : 5.5); } }
-            s.Col("次にすること", 40);
+            SettingOutcome best = compared ? m.Best : null;
+            s.Col("対象の JSP", 38).Col("失敗の原因", 24).Col("対策", 17).Col("成功させる設定", 30)
+                .Col("推奨の設定での\n最大メソッド長", 15).Col("上限までの\n残り", 11).Col("次にすること", 57);
             s.TitleCols = 1;
             s.Paginate(68);
-            CellStyle title = Plain(true);
-            title.Size = 12;
-            s.Begin();
-            s.Text(nv + " で失敗した JSP の対策", title);
-            s.End(20);
-            if (reference) { CellStyle n = Plain(false); n.Color = Mid; s.Begin(); s.Text(EstimateNote, n); s.End(14); }
+            Title(s, nv + " で失敗している JSP への対策", reference ? new string[] { EstimateNote } : new string[0]);
 
             Section(s, "1. 結論");
             List<string> answer = SettingConclusion();
             for (int i = 0; i < answer.Count; i++) { Lines(s, answer[i], Plain(i == 0), i == 0 ? 0 : 1, LandscapeWidth); }
 
-            if (compared)
+            int number = 1;
+            if (compared && (m.Verdict == SettingSummary.All || m.Verdict == SettingSummary.Some))
             {
-                Section(s, "2. ①②③の意味");
-                TableHead(s, 15, s.Columns.Count, true, "設定", "変更前の値", "設定の働きと注意点");
-                Dictionary<string, bool> now = Now(m);
-                for (int i = 0; i < JspVariant.Names.Length; i++)
-                {
-                    CellStyle c = Cell(i % 2 == 1);
-                    s.Begin();
-                    s.Text(JspVariant.Marks[i] + " " + JspVariant.Assignment(i), c.AsBold());
-                    c.H = 'c';
-                    s.Text(now == null ? "—" : now[JspVariant.Names[i]] ? "true" : "false", c);
-                    s.Text(JspVariant.Meanings[i], Plain(false));
-                    s.End(13.2);
-                }
-
-                Section(s, "3. 設定の組み合わせごとの結果（WAR 全体）");
-                TableHead(s, 28, 6, false, "設定の組み合わせ", "判定", "成功に変わる件数", "成功した中で上限に最も近い対象", "その残り\n（バイト）", "新しく失敗する件数");
-                for (int i = 0; i < m.Outcomes.Count; i++)
-                {
-                    SettingOutcome o = m.Outcomes[i];
-                    bool first = o.Trial.Variant.Mask == 0;
-                    string name = first ? "変更なし（" + (FromConfig(m.Lane) ? "指定した設定ファイルの値" : "製品の既定値") + "）" : o.Trial.Variant.Words("\n");
-                    string judge = first ? "いまの状態" : Judge(m, o);
-                    CellStyle c = Cell(i % 2 == 1);
-                    CellStyle num = c.As(Count, 'r'), mid = judge == "全件成功" ? c.With(Soft).AsBold() : c;
-                    mid.H = 'c';
-                    s.Begin();
-                    s.Text(name, o == m.Best ? c.AsBold() : c);
-                    s.Text(judge + (o == m.Best ? "\n（推奨）" : ""), mid);
-                    s.Number(first ? (double?)null : o.Fixed, num);
-                    string near = o.Tightest == null ? "—" : o.Tightest.Key;
-                    s.Text(near, c);
-                    s.Number(o.Tightest == null ? null : (double?)o.Tightest.Remaining, num);
-                    s.Number(first ? (double?)null : o.Broken.Count, num);
-                    s.End(Height(s, new string[] { name, judge + (o == m.Best ? "\n（推奨）" : ""), null, near }, 9));
-                }
-                Lines(s, (m.Targets.Count > 0 ? "「成功に変わる件数」は、" + nv + " で失敗した " + m.Targets.Count + " 件のうち何件が成功するかです" + (m.Others.Count + m.Outside.Count > 0 ? "（構文エラーなど、設定とは別の原因の " + (m.Others.Count + m.Outside.Count) + " 件を除く）" : "") + "。" : "")
-                    + "設定は servlet-container 全体に効くため、1 つの組み合わせを WAR 全体に使ったときの結果を示します。", Plain(false), 0, LandscapeWidth);
-
-                Section(s, "4. 設定するコマンド（jboss-cli）");
-                Lines(s, "適用する番号のコマンドだけを実行し、最後に :reload で設定を反映してください。", Plain(false), 0, LandscapeWidth);
-                JspVariant all = JspVariant.All[JspVariant.All.Length - 1];
-                string[] commands = all.Commands(m.Lane.Container).Split('\n');
-                int? already = JspVariant.MaskOf(m.Lane.Settings);
-                for (int i = 0; i < commands.Length; i++)
-                {
-                    bool done = already.HasValue && (already.Value & (1 << i)) != 0;
-                    s.Begin();
-                    s.Text(JspVariant.Marks[i] + (m.Best != null && m.Best.Trial.Variant.Has(i) ? "（推奨）" : done ? "（設定済み）" : ""), Plain(true));
-                    s.Text(commands[i], Plain(false));
-                    s.End(13.2);
-                }
-                s.Begin();
-                s.Text("反映", Plain(true));
-                s.Text(":reload", Plain(false));
-                s.End(13.2);
+                Section(s, ++number + ". 設定を変える手順");
+                ChangeSteps(s, m, best);
+                Section(s, ++number + ". ほかの組み合わせを選ぶときの比較（WAR 全体に適用した結果）");
+                OutcomeRows(s, m);
             }
 
-            Section(s, (compared ? "5. " : "2. ") + "失敗した JSP ごとの対策");
-            if (compared) { Lines(s, "「勧める設定」は、WAR 全体に勧める設定で成功するならその設定、そうでなければこの JSP が成功する最も少ない設定です。○は成功、×は失敗、―は未測定です。", Plain(false), 0, LandscapeWidth); }
+            Section(s, ++number + ". 失敗している JSP ごとの対策");
+            if (compared)
+            {
+                Lines(s, "「成功させる設定」は、その JSP が成功する組み合わせのうち、変える設定をこれ以上減らせないものです。" + (best == null ? "" : "「推奨の設定での最大メソッド長」は、" + Pick(best.Trial.Variant) + "を変えたときの値（バイト）です。") + "診断の原文は「" + S8 + "」にあります。", Plain(false), 0, LandscapeWidth);
+            }
             s.Begin();
             List<string> heads = new List<string>();
             foreach (Sheet.Column c in s.Columns) { heads.Add(c.Header); s.Text(c.Header, Head()); }
@@ -2056,48 +2220,145 @@ namespace JspAudit
             s.HeaderRow = s.TitleTop = s.RowCount;
             s.FreezeCol = 1;
             s.Filter = true;
+            RemedyRows(s, m, best, compared, number > 2);
+        }
 
+        /// <summary>設定項目ごとの値の変化と、実行するコマンド。</summary>
+        private void ChangeSteps(Sheet s, SettingSummary m, SettingOutcome best)
+        {
+            Dictionary<string, bool> now = Now(m.Lane);
+            Lines(s, best == null ? "勧められる組み合わせはありません。「成功させる設定」を見て JSP ごとに選ぶ場合は、変える設定の行のコマンドを jboss-cli で実行します。"
+                : "「変更する」の行のコマンドを jboss-cli で実行し、最後に「反映」の行を実行します。", Plain(false), 0, LandscapeWidth);
+            TableHead(s, 15, s.Columns.Count, true, "設定項目", "値（変更前 → 変更後）", "推奨の設定では", "実行するコマンド（jboss-cli）");
+            string[] commands = JspVariant.All[JspVariant.All.Length - 1].Commands(m.Lane.Container, m.Lane.Profile).Split('\n');
+            for (int i = 0; i < JspVariant.Names.Length; i++)
+            {
+                bool? before = Current(now, i);
+                bool change = best != null && best.Trial.Variant.Has(i), done = before == JspVariant.Value(i);
+                CellStyle c = Cell(false);
+                CellStyle mid = c;
+                mid.H = 'c';
+                s.Begin();
+                s.Text(JspVariant.Marks[i] + " " + JspVariant.Names[i], c.AsBold());
+                s.Text(done ? Word(before) + "（変更前から設定済み）" : Word(before) + " → " + Word(JspVariant.Value(i)), mid);
+                s.Text(done ? "そのまま" : best == null ? "—" : change ? "変更する" : "変更しない", change && !done ? mid.With(Soft).AsBold() : mid);
+                s.Text(commands[i], Plain(change && !done));
+                s.End(13.2);
+            }
+            CellStyle last = Cell(false);
+            CellStyle center = last;
+            center.H = 'c';
+            s.Begin();
+            s.Text("反映", last.AsBold());
+            s.Blank(last);
+            s.Text("最後に実行する", best == null ? center : center.With(Soft).AsBold());
+            s.Text(JspVariant.Reload(m.Lane.Profile), Plain(best != null));
+            s.End(13.2);
+            string file = "standalone.xml を直接編集する場合は、<servlet-container name=\"" + m.Lane.Container + "\"> の <jsp-config> に、変える設定を属性として書きます";
+            if (best != null)
+            {
+                List<string> xml = new List<string>();
+                for (int i = 0; i < JspVariant.Names.Length; i++) { if (best.Trial.Variant.Has(i)) { xml.Add(JspVariant.Names[i] + "=\"" + Word(JspVariant.Value(i)) + "\""); } }
+                file += "（推奨の設定なら " + string.Join(" ", xml.ToArray()) + "）";
+            }
+            Lines(s, "元に戻すときは、value を変更前の値にして同じコマンドを実行し、もう一度反映します。" + (string.IsNullOrEmpty(m.Lane.Profile) ? file + "。" : ""), Plain(false), 0, LandscapeWidth);
+            Lines(s, "設定は、servlet-container「" + m.Lane.Container + "」を使うすべてのアプリケーションに効きます。ほかの JSP の動作と性能を確認してから、本番環境に適用してください。"
+                + (m.Lane.Kind == Lane.Estimate ? "この結果は推定です。適用を決める前に、" + nv + " の ZIP を使って zip モードで実測してください。" : ""), Plain(false), 0, LandscapeWidth);
+            for (int i = 0; i < JspVariant.Names.Length; i++) { Lines(s, JspVariant.Marks[i] + "は、" + JspVariant.Meanings[i] + "設定です。" + JspVariant.Influences[i], Plain(false), 1, LandscapeWidth); }
+        }
+
+        /// <summary>組み合わせを行に並べ、WAR 全体に適用したときの件数と、上限に最も近い JSP、新しく失敗する JSP を示す。</summary>
+        private void OutcomeRows(Sheet s, SettingSummary m)
+        {
+            TableHead(s, 27, s.Columns.Count, false, "設定の組み合わせ", "判定", "成功に変わる件数\n（" + m.Targets.Count + " 件中）", "成功した中で、上限に最も近い JSP", "その残り\n（バイト）", "新しく失敗\nする件数", "新しく失敗する JSP");
+            for (int i = 0; i < m.Outcomes.Count; i++)
+            {
+                SettingOutcome o = m.Outcomes[i];
+                bool first = o.Trial.Variant.Mask == 0;
+                string name = first ? JspVariant.Before : o.Trial.Variant.Words("\n"), judge = Judge(m, o) + (o == m.Best ? "（推奨）" : "");
+                string near = o.Tightest == null ? "—" : o.Tightest.Key, lost = string.Join("、", o.Broken.GetRange(0, Math.Min(5, o.Broken.Count)).ToArray()) + (o.Broken.Count > 5 ? " ほか " + (o.Broken.Count - 5) + " 件" : "");
+                CellStyle c = Cell(i % 2 == 1);
+                CellStyle num = c.As(Count, 'r'), mid = o == m.Best ? c.With(Soft).AsBold() : c;
+                mid.H = 'c';
+                s.Begin();
+                s.Text(name, o == m.Best ? c.AsBold() : c);
+                s.Text(judge, mid);
+                s.Number(first ? (double?)null : o.Fixed, num);
+                s.Text(near, c);
+                s.Number(o.Tightest == null ? null : (double?)o.Tightest.Remaining, num);
+                s.Number(first ? (double?)null : o.Broken.Count, num);
+                s.Text(lost, c);
+                s.End(Height(s, new string[] { name, judge, null, near, null, null, lost }, 9));
+            }
+            Lines(s, "件数は、メソッド長などの上限で失敗している対象を数えています。" + (m.Others.Count + m.Outside.Count > 0 ? "設定とは別の原因で失敗している " + (m.Others.Count + m.Outside.Count) + " 件は含めていません。" : "") + Basis(m.Lane), Plain(false), 0, LandscapeWidth);
+        }
+
+        private void RemedyRows(Sheet s, SettingSummary m, SettingOutcome best, bool compared, bool steps)
+        {
+            Func<SettingRemedy, int> kind = delegate(SettingRemedy x)
+            {
+                if (!compared) { return 5; }
+                if (x.Candidates.Count > 0) { return best != null && x.Candidates.Contains(best.Trial.Variant.Label) ? 0 : 1; }
+                return m.Never.Contains(x.Failure) ? 2 : m.Undecided.Contains(x.Failure) ? 3 : m.Outside.Contains(x.Failure) ? 4 : 5;
+            };
+            string[] labels = { "設定を変える", "設定を変える\n" + (best == null ? "（別の失敗あり）" : "（推奨とは別）"), "JSP を修正する", "追加の測定が必要", "web.xml か JSP を\n修正する", compared ? "原因を取り除く" : "設定は未確認" };
             List<SettingRemedy> list = new List<SettingRemedy>(run.Remedies);
-            // 設定で直るもの、設定で直らない上限超過、別の原因の順に並べる
-            Func<SettingRemedy, int> kind = delegate(SettingRemedy x) { return x.Best != null ? 0 : m != null && (m.Never.Contains(x.Failure) || m.Undecided.Contains(x.Failure)) ? 1 : m != null && m.Outside.Contains(x.Failure) ? 2 : 3; };
             list.Sort(delegate(SettingRemedy x, SettingRemedy y) { int d = kind(x).CompareTo(kind(y)); return d != 0 ? d : string.CompareOrdinal(x.Failure.Key, y.Failure.Key); });
             int row = 0;
             foreach (SettingRemedy remedy in list)
             {
                 UnitResult u = remedy.Failure;
-                SettingTrial best = remedy.Best;
-                // 設定は WAR 全体で 1 つしか選べない。全体に勧める設定で成功するなら、JSP ごとに別の設定を挙げない
-                if (best != null && m != null && m.Best != null && remedy.Candidates.Contains(m.Best.Trial.Variant.Label)) { best = m.Best.Trial; }
-                SettingResult result = best == null ? null : best.Find(u.Key);
-                string why = (u.State == State.TooLong ? "メソッド長の上限超過" : u.Diagnostics.Count == 0 ? u.State : u.Diagnostics[0].Category) + (u.FailedTag == null ? "" : "\n" + u.FailedTag);
-                string cure = !compared ? "比較なし" : best != null ? "直る" : kind(remedy) == 2 ? "設定が効かない" : m != null && m.Undecided.Contains(u) ? "判定できない" : "直らない";
-                string choice = best == null ? "—" : best.Variant.Words("\n");
+                int k = kind(remedy);
+                List<JspVariant> least = SettingRemedy.Least(remedy.Lane, u.Key);
+                string why = Cause(u) + (u.FailedTag != null ? "\n" + u.FailedTag : u.EstimatedOverLimit.HasValue ? "\n（推定 " + N(u.EstimatedOverLimit) + " バイト）" : "");
+                string cure = !compared ? "—" : least.Count > 0 ? Either(least) : k == 3 ? "分からない" : "なし";
+                string next = Todo(remedy, k, best, steps, least);
+                SettingResult result = best == null ? null : best.Trial.Find(u.Key);
                 CellStyle st = Cell(row++ % 2 == 1);
-                CellStyle center = best != null ? st.With(Soft).AsBold() : st;
-                center.H = 'c';
+                CellStyle mid = k < 2 ? st.With(Soft).AsBold() : st;
+                mid.H = 'c';
                 s.Begin();
                 s.Text(u.Key, st.Link());
                 LinkTo04(s, u.LaneId, u.Key);
-                s.Text(why, u.State == State.TooLong ? st.AsBold() : st);
-                s.Text(cure, center);
-                s.Text(choice, st);
-                s.Number(result == null ? null : result.Max, st.As(Count, 'r'));
+                s.Text(why, st);
+                s.Text(labels[k], mid);
+                s.Text(cure, k < 2 ? st.AsBold() : st);
+                if (best == null) { CellStyle none = st; none.H = 'c'; s.Text("—", none); } else { LengthCell(s, result, best.Trial, null, st); }
                 s.Number(result == null ? null : result.Remaining, st.As(Count, 'r'));
-                foreach (JspVariant v in JspVariant.All)
-                {
-                    if (v.Mask == 0) { continue; }
-                    SettingTrial t = TrialOf(remedy.Lane, v);
-                    string mark = Mark(t == null ? null : t.Find(u.Key));
-                    s.Text(mark, MarkStyle(st, mark));
-                }
-                string advice = remedy.AdviceFor(best);
-                s.Text(advice, st);
-                List<string> h = new List<string> { u.Key, why, cure, choice, null, null };
-                for (int i = 1; i < JspVariant.All.Length; i++) { h.Add(null); }
-                h.Add(advice);
-                s.End(Height(s, h.ToArray(), 9));
+                s.Text(next, st);
+                s.End(Height(s, new string[] { u.Key, why, labels[k], cure, null, null, next }, 9));
             }
             if (row == 0) { Empty(s, Ran(run.NewLane) || Ran(run.RefNewLane) ? nv + " で失敗した JSP はありません。" : nv + " のコンパイル結果がありません。"); }
+        }
+
+        /// <summary>その JSP について、次に行うことを 1 つの文章にする。</summary>
+        private string Todo(SettingRemedy remedy, int kind, SettingOutcome best, bool steps, List<JspVariant> least)
+        {
+            UnitResult u = remedy.Failure;
+            Comparison c = run.Comparisons.Find(delegate(Comparison x) { return x.Key == u.Key; });
+            string twice = u.Source != null && u.Source.AlsoJspFile != null ? "web.xml の jsp-file から使う経路には設定が効かないため、その経路では失敗が残ります。" : "";
+            switch (kind)
+            {
+                case 0:
+                {
+                    SettingResult r = best.Trial.Find(u.Key);
+                    return (steps ? "「2. 設定を変える手順」に従って設定を変えると成功します。" : "設定を変えると成功します。")
+                        + (remedy.Lane.Kind == Lane.Estimate && r.Remaining < EstimateMargin ? "推定値が上限に近いため、zip モードで実測してから判断してください。" : "") + twice;
+                }
+                case 1:
+                {
+                    SettingTrial t = TrialOf(remedy.Lane, least[0]);
+                    return (best == null ? "この JSP は、" : "推奨の設定では成功しません。この JSP を優先する場合は、") + Pick(least[0]) + "を変えると成功します。"
+                        + (t.Regressions > 0 ? "ただし、変更前は成功している別の JSP が " + t.Regressions + " 件失敗します。" : "") + twice;
+                }
+                case 3: return "測定できなかった組み合わせがあります。「" + S9 + "」で理由を確認し、もう一度調査してください。";
+                case 4: return "サーバーの JSP 設定は効きません。JSP を修正するか、web.xml の該当する servlet の init-param（mappedfile、genStringAsCharArray、enablePooling）で同じ設定をしてください。init-param を変えた結果は測定していません。";
+                default:
+                {
+                    string method = FailedMethod(u);
+                    return (kind == 2 ? "①②③を変えても成功しません。" : "") + (method == null ? "" : method + "。") + Next(c, u);
+                }
+            }
         }
 
         // ---- 12 ----
@@ -2108,7 +2369,7 @@ namespace JspAudit
             s.Col("対象の JSP", 34).Col("設定", 10);
             foreach (string version in new string[] { nv, ov })
             {
-                s.Col(version + " 結果", 15).Col(version + " 最大メソッド長", 11).Col(version + " 変更なしとの差", 11).Col(version + " 残り", 11);
+                s.Col(version + " 結果", 15).Col(version + " 最大メソッド長", 11).Col(version + " 変更前との差", 11).Col(version + " 残り", 11);
             }
             s.Col("版の差（" + nv + " − " + ov + "）", 11);
             foreach (string version in new string[] { nv, ov })
@@ -2118,7 +2379,7 @@ namespace JspAudit
                     .Col(version + " class 合計サイズ", 13).Col(version + " class 合計の差", 13)
                     .Col(version + " 翻訳器が使った値（mapped-file / 文字列の配列化 / tag-pooling）", 24).Col(version + " 補足", 50);
             }
-            Header(s, "「10_設定別比較」の元になった値です。1 行が、1 つの JSP と 1 つの設定の組み合わせです。長さとサイズの単位はバイト、差は「設定後 − 変更なし」です。\n① mapped-file=false　② generate-strings-as-char-arrays=true　③ tag-pooling=false", null, 2);
+            Header(s, "「" + S10 + "」の元になった値です。JSP ごとに、変更前と 7 通りの組み合わせを 1 行ずつ並べています。長さとサイズの単位はバイト、差は「変更後 − 変更前」です。\n" + JspVariant.All[7].Words("　"), null, 2);
             return s;
         }
 
@@ -2190,13 +2451,13 @@ namespace JspAudit
         private Sheet NewReasonSheet(int part)
         {
             Sheet s = book.Add(part == 1 ? S13 : S13 + "(" + part + ")");
-            s.Col("対象の JSP", 30).Col("版", 10).Col("設定", 9).Col("設定後の結果", 16)
-                .Col("変更前", 12).Col("設定後", 12).Col("差", 11)
-                .Col("最大メソッド長の変化", 39).Col("ほかの設定を固定して 1 つだけ追加したときの違い", 62);
-            Header(s, "変更前・設定後は最大メソッド長（バイト）です。差は「設定後 − 変更前」で、マイナスなら短くなっています。両方を完全に測定できた場合だけ差を示します。"
-                + "\n① 複数行をまとめて出力　② 文字配列で出力　③ タグの再利用を停止。右端は各設定を外した条件と比べます。効果が重なるため、各差は足し合わせられません。"
-                + "\n「書き出し」は生成 Java 全体で固定文字列などを出力する文（out.write）の箇所数です。コードの変化は参考情報です。"
-                + (reference ? "\n上限超過時に長さを推定できた場合は、その値も示します。" : ""), null, 3);
+            s.Col("対象の JSP", 30).Col("版", 10).Col("変えた設定", 9).Col("変更後の結果", 16)
+                .Col("変更前", 12).Col("変更後", 12).Col("差", 11)
+                .Col("最大メソッド長の変化", 39).Col("設定を 1 つずつ加えたときの増減と理由", 62);
+            Header(s, "設定を変えると最大メソッド長がなぜ変わるのかを、JSP・版・組み合わせごとに示します。長さの単位はバイト、差は「変更後 − 変更前」です。両方を完全に測定できた場合だけ差を示します。"
+                + "\n" + JspVariant.All[7].Words("　")
+                + "\n「設定を 1 つずつ加えたときの増減と理由」は、ほかの設定を同じにして比べた結果です。効果は重なるため、増減を足しても全体の差にはなりません。「書き出し」は、生成された Java の中で固定の文字列などを出力する文（out.write）の数です。"
+                + (reference ? "\n上限超過のときも、長さを推定できた場合はその値を示します。" : ""), null, 3);
             return s;
         }
 
@@ -2209,7 +2470,7 @@ namespace JspAudit
                 if (t.Variant.Mask == 0) { continue; }
                 SettingResult r = t.Find(key);
                 string result = (reference ? "推定・" : "") + CompileLabel(r);
-                string summary = r == null ? "この条件では測定できませんでした。" : r.Explanation;
+                string summary = r == null ? "この組み合わせは測定できませんでした。" : r.Explanation;
                 string effects = r == null ? null : r.Effects;
                 CellStyle st = Cell(s.RowCount % 2 == 1);
                 CellStyle num = st.As(Count, 'r');
@@ -2217,7 +2478,7 @@ namespace JspAudit
                 s.Text(key, st.Link());
                 LinkTo04(s, lane.Id, key);
                 s.Text(version, st);
-                s.Text(t.Variant.Label, st.AsBold());
+                s.Text(t.Variant.Heading, st.AsBold());
                 s.Text(result, Verdict(st, r == null ? "" : r.State));
                 s.Number(DisplayLength(basis), num);
                 s.Number(DisplayLength(r), num.AsBold());
