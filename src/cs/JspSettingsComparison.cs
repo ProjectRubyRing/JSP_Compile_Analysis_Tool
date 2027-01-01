@@ -1,6 +1,9 @@
 // Undertow の JSP 設定を変えた場合の再コンパイルと、新版で失敗したページの対策。
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace JspAudit
@@ -12,15 +15,15 @@ namespace JspAudit
         public static readonly string[] Names = { "mapped-file", "generate-strings-as-char-arrays", "tag-pooling" };
         /// <summary>報告書に載せる、設定 1 つずつの説明。</summary>
         public static readonly string[] Meanings = {
-            "HTML を 1 行ずつ出力する命令を、複数行まとめて出力する命令に変えます。HTML の行数が多い JSP で短くなります。",
-            "HTML の文字列を char 配列にまとめて持ち、出力命令の数を減らします。HTML の量が多い JSP で短くなります。",
-            "JSTL などのカスタムタグの使い回しをやめ、使うたびに作ります。タグの多い JSP で短くなることがありますが、タグの種類や版によっては長くなります。"
+            "連続する HTML などを複数行まとめて出力します。行ごとの書き出しが減ると、メソッドが短くなります。",
+            "固定の文字列を文字配列（char[]）にしてまとめて出力します。配列の初期化や参照で長くなる場合もあります。",
+            "タグをプールから取得・返却する処理を、個別に生成・解放する処理に変えます。タグの種類や版によって増減します。"
         };
         /// <summary>01 の狭い欄に 1 行で収まる説明。</summary>
         public static readonly string[] ShortMeanings = {
-            "HTML を複数行まとめて出力します。HTML の行数が多い JSP で短くなります。",
-            "HTML を char 配列にまとめます。HTML の量が多い JSP で短くなります。",
-            "JSTL などのタグの使い回しをやめます。タグの多い JSP で効くことがあります。"
+            "連続する HTML を複数行まとめて出力し、書き出しの回数を減らします。",
+            "固定の文字列を文字配列にまとめます。配列の初期化や参照も必要です。",
+            "タグを個別に生成・解放します。種類や版によって長くなることもあります。"
         };
         private static readonly bool[] Values = { false, true, false };
         public static readonly JspVariant[] All = {
@@ -152,6 +155,50 @@ namespace JspAudit
         }
     }
 
+    /// <summary>生成 Java 全体の定型的な出力文とタグ処理の箇所数。実行回数やバイト数とは区別する。</summary>
+    internal sealed class GeneratedJava
+    {
+        internal int Lines, Writes, ArrayWrites, PoolGets, ReuseChecks, TagCreates;
+
+        internal static GeneratedJava Read(UnitResult u, Lane lane)
+        {
+            if (u.JavaPath == null || !File.Exists(u.JavaPath)) { return null; }
+            string name = Json.Str(lane.OptionsFor(u), "java-encoding");
+            Encoding encoding = Encoding.UTF8;
+            if (!string.IsNullOrEmpty(name) && !name.Equals("UTF8", StringComparison.OrdinalIgnoreCase))
+            {
+                try { encoding = Encoding.GetEncoding(name); }
+                catch (ArgumentException) { lane.Warnings.Add(u.Key + " の生成 Java の文字コードを認識できません（" + name + "）。"); return null; }
+            }
+            GeneratedJava counts = new GeneratedJava();
+            try
+            {
+                using (StreamReader reader = new StreamReader(u.JavaPath, encoding))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        counts.Lines++;
+                        string s = line.TrimStart();
+                        if (s.StartsWith("out.write(", StringComparison.Ordinal))
+                        {
+                            if (s.StartsWith("out.write(_jspx_char_array_", StringComparison.Ordinal)) { counts.ArrayWrites++; }
+                            else if (!s.StartsWith("out.write(\"", StringComparison.Ordinal) && !s.StartsWith("out.write('", StringComparison.Ordinal)) { continue; }
+                            counts.Writes++;
+                        }
+                        else if (s.StartsWith("if (!_jspx_th_", StringComparison.Ordinal) && s.EndsWith("_reused) {", StringComparison.Ordinal)) { counts.ReuseChecks++; }
+                        else if (s.StartsWith("_jsp_instancemanager.newInstance(_jspx_th_", StringComparison.Ordinal)) { counts.TagCreates++; }
+                        else if (s.IndexOf("tagPool_", StringComparison.Ordinal) >= 0 && s.IndexOf(".get(", StringComparison.Ordinal) >= 0
+                            && s.EndsWith(".class);", StringComparison.Ordinal)) { counts.PoolGets++; }
+                    }
+                }
+            }
+            catch (IOException e) { lane.Warnings.Add(u.Key + " の生成 Java を集計できません。" + e.Message); return null; }
+            catch (UnauthorizedAccessException e) { lane.Warnings.Add(u.Key + " の生成 Java を集計できません。" + e.Message); return null; }
+            return counts.Lines == 0 ? null : counts;
+        }
+    }
+
     /// <summary>追加条件では class や行ごとの内訳を保持せず、比較に必要な値だけを残す。</summary>
     public sealed class SettingResult
     {
@@ -160,6 +207,12 @@ namespace JspAudit
         public readonly int? Effective;
         public readonly bool? Compiled;
         public long? DiffVersions;
+        internal readonly GeneratedJava Generated;
+        internal readonly int? EstimatedOverLimit;
+        internal readonly long? InitializerBytes, TagHelperBytes;
+        internal readonly bool JspFileOnly;
+        internal readonly string FailedTag, Cause;
+        internal string Explanation, Effects;
         public bool Complete { get { return State == JspAudit.State.Measured && Max.HasValue; } }
         public long? Remaining { get { return Thresholds.Limit - Max; } }
 
@@ -171,20 +224,40 @@ namespace JspAudit
             // 基準と同じ値になる条件なら、測れた長さの差はどれも 0
             DiffMax = basis && r.Complete ? 0 : r.DiffMax;
             DiffService = basis && r.Complete && r.Service.HasValue ? 0 : r.DiffService;
-            DiffMain = basis && r.Complete ? 0 : r.DiffMain;
-            DiffTotal = basis && r.Complete ? 0 : r.DiffTotal;
+            DiffMain = basis && r.Complete && r.Main.HasValue ? 0 : r.DiffMain;
+            DiffTotal = basis && r.Complete && r.Total.HasValue ? 0 : r.DiffTotal;
             Effective = r.Effective; Compiled = r.Compiled;
+            Generated = r.Generated; EstimatedOverLimit = r.EstimatedOverLimit;
+            InitializerBytes = r.InitializerBytes; TagHelperBytes = r.TagHelperBytes;
+            JspFileOnly = r.JspFileOnly; FailedTag = r.FailedTag; Cause = r.Cause;
         }
 
         internal SettingResult(UnitResult basis, UnitResult u, Lane lane)
         {
             Key = u.Key;
             State = u.State;
+            Generated = u.Generated;
+            EstimatedOverLimit = u.EstimatedOverLimit;
+            FailedTag = u.FailedTag;
+            Cause = u.Diagnostics.Count == 0 ? null : u.Diagnostics[0].Category;
+            JspFileOnly = u.Source != null && u.Source.JspFileServlet != null;
             Max = u.Max;
             MaxName = u.MaxName;
             Service = u.ServiceBytes;
             Main = u.MainBytes;
             Total = u.TotalBytes;
+            if (Complete && u.MainClass != null && u.MainClass.Parsed)
+            {
+                // 出力先やタグの処理が変わっても、最長のメソッドが同じ長さのままの場合がある。
+                foreach (MethodInfo m in u.MainClass.File.Methods)
+                {
+                    if (m.Name == "<clinit>") { InitializerBytes = m.CodeLength; }
+                    if (m.Name.StartsWith("_jspx_meth_", StringComparison.Ordinal) && m.CodeLength.HasValue)
+                    {
+                        TagHelperBytes = (TagHelperBytes ?? 0) + m.CodeLength;
+                    }
+                }
+            }
             if (Complete || State == JspAudit.State.Partial) { Compiled = true; }
             else if (State == JspAudit.State.TooLong || State == JspAudit.State.Failed) { Compiled = false; }
             if (lane.IsTrial && Complete && basis != null && basis.State == JspAudit.State.Measured)
@@ -194,12 +267,167 @@ namespace JspAudit
                 DiffMain = Main - basis.MainBytes;
                 DiffTotal = Total - basis.TotalBytes;
             }
-            Dictionary<string, object> options = lane.Options;
-            string servlet = u.Source == null ? null : u.Source.JspFileServlet;
-            if (servlet != null) { lane.JspFileOptions.TryGetValue(servlet, out options); }
-            Effective = JspVariant.Effective(options);
+            Effective = JspVariant.Effective(lane.OptionsFor(u));
             Detail = LaneRunner.OneLine(u.Detail);
-            if (servlet != null) { Detail = "web.xml の jsp-file 専用のページです。サーバーの JSP 設定は適用されません。" + Detail; }
+            if (JspFileOnly) { Detail = "web.xml の jsp-file 専用のページです。サーバーの JSP 設定は適用されません。" + Detail; }
+        }
+    }
+
+    /// <summary>同じ版・同じ対象で、ほかの設定を固定して 1 項目だけ変えた結果を照合する。</summary>
+    internal static class SettingExplanation
+    {
+        private static string N(long n) { return n.ToString("N0", CultureInfo.InvariantCulture); }
+
+        private static string Change(long difference)
+        {
+            return difference == 0 ? "増減なし" : N(Math.Abs(difference)) + (difference < 0 ? " バイト減" : " バイト増");
+        }
+
+        private static string Method(SettingResult r)
+        {
+            return r.MaxName == null ? "最大メソッド" : r.MaxName.Substring(r.MaxName.LastIndexOf('.') + 1);
+        }
+
+        private static string Result(SettingResult r)
+        {
+            if (r == null || !r.Compiled.HasValue) { return "未測定"; }
+            if (r.Complete) { return N(r.Max.Value) + " バイト"; }
+            if (r.Compiled.Value) { return "部分測定"; }
+            return r.State == State.TooLong ? "上限超過" : r.Cause ?? "コンパイル失敗";
+        }
+
+        private static string Summary(SettingResult basis, SettingResult r, SettingTrial trial, UnitResult original)
+        {
+            if (basis == null) { return "変更前の結果がないため、増減は分かりません。"; }
+            if (r.JspFileOnly) { return "web.xml の jsp-file 専用のため、①②③は適用されません。"; }
+            if (!r.Compiled.HasValue) { return "設定後は未測定です。" + r.Detail; }
+            if (trial.SameAs == JspVariant.All[0].Label) { return "変更前から設定済みのため、変更前の結果を再利用しました。"; }
+            if (!r.Complete)
+            {
+                return "設定後は" + Result(r) + "です。" + (r.FailedTag == null ? "" : "参照先の " + r.FailedTag + " が失敗しました。")
+                    + (r.EstimatedOverLimit.HasValue ? "超過したメソッドの推定値です。" : "") + "増減は計算できません。";
+            }
+            if (!basis.Complete)
+            {
+                string cause = basis.FailedTag != null ? "参照先の " + basis.FailedTag + " が失敗" : Result(basis);
+                string why = basis.EstimatedOverLimit.HasValue ? "変更前は上限超過時の推定値のため、差は計算していません。"
+                    : "変更前の長さを確定できないため、削減量は不明です。";
+                return "変更前は" + cause + "。設定後は成功し、最長は " + Method(r) + " です。" + why;
+            }
+            string method = Method(r);
+            long diff = r.Max.Value - basis.Max.Value;
+            string text = diff == 0 ? "最大メソッド長は変わりません。"
+                : "最大メソッド長は " + N(Math.Abs(diff)) + (diff < 0 ? " バイト短くなりました。" : " バイト長くなりました。");
+            if (basis.MaxName != r.MaxName)
+            {
+                text += "最長のメソッドが " + Method(basis) + " から " + method + " に変わりました。";
+            }
+            else if (original != null && original.Area == Areas.Declared) { text += "最長は JSP 宣言部の " + method + " です。"; }
+            else { text += "最長は " + method + " です。"; }
+            if (original != null && original.Contributions.Count > 0)
+            {
+                Contribution top = original.Contributions[0];
+                if (top.File != r.Key && top.File != Smap.Unmapped && top.Bytes > basis.Max.Value / 2)
+                {
+                    text += "変更前の最長メソッドのうち、約 " + N(top.Bytes) + " バイトが " + top.File + " に対応します。";
+                }
+            }
+            if (method != "_jspService" && r.DiffService.HasValue && r.DiffService.Value != 0)
+            {
+                text += "ページ本体（_jspService）は " + Change(r.DiffService.Value) + "。";
+            }
+            if (trial.SameAs != null) { text += "設定値が " + trial.SameAs + " と同じため、その結果を再利用しました。"; }
+            return text;
+        }
+
+        private static string Evidence(int i, SettingResult before, SettingResult after)
+        {
+            GeneratedJava a = before.Generated, b = after.Generated;
+            if (a == null || b == null) { return "生成 Java がそろわず、処理の違いは確認できません。"; }
+            if (i == 2)
+            {
+                if (a.PoolGets == 0 && b.PoolGets == 0) { return "プールからタグを取得するコードは見つかりません。"; }
+                if (a.PoolGets == b.PoolGets) { return "プールからの取得はどちらも " + N(a.PoolGets) + " か所です。"; }
+                return "プールからの取得は " + N(a.PoolGets) + " か所から " + N(b.PoolGets) + " か所に変わりました。"
+                    + (a.ReuseChecks > b.ReuseChecks ? "返却済みかを判定する分岐が " + N(a.ReuseChecks - b.ReuseChecks) + " か所減りました。"
+                        : b.TagCreates > a.TagCreates ? "代わりにタグを個別に生成・解放する命令が必要になります。" : "");
+            }
+            if (i == 0 && a.ArrayWrites > 0 && a.ArrayWrites == b.ArrayWrites && a.Writes == b.Writes)
+            {
+                return "②で既に文字配列にまとめているため、①を加えても書き出しは " + N(b.Writes) + " か所のままです。";
+            }
+            if (i == 1 && b.ArrayWrites == 0) { return "文字配列を使った書き出しは見つかりません。"; }
+            if (a.Writes == b.Writes)
+            {
+                return i == 0 ? "行単位の出力をやめても、書き出しは " + N(b.Writes) + " か所のままです。"
+                    : "書き出しは " + N(b.Writes) + " か所のままです。文字配列を参照する命令や初期化の分だけ長くなることがあります。";
+            }
+            return (i == 0 ? "複数行をまとめて出力し、" : "固定の文字列を文字配列に移し、")
+                + "書き出しが " + N(a.Writes) + " か所から " + N(b.Writes) + " か所に" + (a.Writes > b.Writes ? "減り、出力の呼び出し命令を省けます。" : "増えました。");
+        }
+
+        private static string Compare(int i, SettingTrial previous, SettingTrial current, SettingResult r)
+        {
+            SettingResult before = previous.Find(r.Key);
+            string mark = JspVariant.Marks[i];
+            string title = previous.Variant.Mask == 0 ? mark : previous.Variant.Label + " に " + mark + " を追加";
+            if (before == null || !before.Compiled.HasValue || !r.Compiled.HasValue) { return title + "　未測定の条件があり、比較できません。"; }
+            if (!before.Effective.HasValue || !r.Effective.HasValue) { return title + "　実際に使われた設定値を確認できません。"; }
+            int bit = 1 << i;
+            if (before.Effective == r.Effective && (before.Effective.Value & bit) != 0) { return title + "　既に設定済みです。"; }
+            if (before.Effective == r.Effective || (before.Effective.Value | bit) != r.Effective)
+            {
+                return title + "　実際の設定値が指定と異なるため、効果を判定できません。";
+            }
+            string difference = before.Complete && r.Complete ? Change(r.Max.Value - before.Max.Value)
+                : Result(before) + " → " + Result(r);
+            if (r.State == State.Failed && before.State == State.Failed && r.Cause == before.Cause)
+            {
+                return title + "　どちらも" + Result(r) + "のため、長さを比較できません。";
+            }
+            string prefix = title + "　" + difference + "。";
+            if (before.FailedTag != null)
+            {
+                SettingResult oldTag = previous.Find(before.FailedTag), tag = current.Find(before.FailedTag);
+                if (oldTag != null && tag != null && tag.Complete)
+                {
+                    return prefix + "参照先のタグが成功しました。" + Evidence(i, oldTag, tag);
+                }
+            }
+            string extra = "";
+            if (i == 1 && before.InitializerBytes.HasValue && r.InitializerBytes > before.InitializerBytes)
+            {
+                extra = "配列などの初期化（<clinit>）は " + Change(r.InitializerBytes.Value - before.InitializerBytes.Value) + "。";
+            }
+            if (i == 2 && before.Max == r.Max && before.TagHelperBytes.HasValue && r.TagHelperBytes.HasValue && before.TagHelperBytes != r.TagHelperBytes)
+            {
+                extra = "タグ用の補助メソッドの合計は " + Change(r.TagHelperBytes.Value - before.TagHelperBytes.Value) + "。";
+            }
+            return prefix + Evidence(i, before, r) + extra;
+        }
+
+        internal static void Build(Lane lane)
+        {
+            SettingTrial[] byMask = new SettingTrial[JspVariant.All.Length];
+            foreach (SettingTrial t in lane.Trials) { byMask[t.Variant.Mask] = t; }
+            SettingTrial basis = byMask[0];
+            foreach (SettingTrial t in lane.Trials)
+            {
+                if (t == basis) { continue; }
+                foreach (SettingResult r in t.Units.Values)
+                {
+                    r.Explanation = Summary(basis.Find(r.Key), r, t, lane.Find(r.Key));
+                    if (r.JspFileOnly) { r.Effects = "サーバーの JSP 設定の対象外です。"; continue; }
+                    List<string> lines = new List<string>();
+                    for (int i = 0; i < JspVariant.Names.Length; i++)
+                    {
+                        if (!t.Variant.Has(i)) { continue; }
+                        int mask = t.Variant.Mask & ~(1 << i);
+                        lines.Add(Compare(i, byMask[mask], t, r));
+                    }
+                    r.Effects = string.Join("\n", lines.ToArray());
+                }
+            }
         }
     }
 
@@ -293,8 +521,18 @@ namespace JspAudit
         /// <summary>基準で失敗した対象が、この条件で成功したか。翻訳器が返した実効値も、指定どおりに変わっている必要がある。</summary>
         internal static bool Fixes(SettingTrial trial, SettingResult basis, SettingResult r)
         {
-            return trial.Variant.Mask != 0 && r != null && r.Complete && r.Max <= Thresholds.Limit && basis != null && basis.Compiled == false && basis.Effective.HasValue
+            return trial.Variant.Mask != 0 && r != null && !r.JspFileOnly && r.Complete && r.Max <= Thresholds.Limit && basis != null && basis.Compiled == false && basis.Effective.HasValue
                 && r.Effective != basis.Effective && r.Effective == (basis.Effective.Value | trial.Variant.Mask);
+        }
+
+        // 11 では、この JSP 単独の最適な設定よりも WAR 全体に勧める設定を優先することがある。
+        internal string AdviceFor(SettingTrial choice)
+        {
+            if (choice == null) { return Advice; }
+            return (Lane.Kind == JspAudit.Lane.Estimate ? "推定では成功します。対象版の ZIP で実測してから適用してください。" : "この設定で成功することを実測しました。")
+                + (choice.Regressions > 0 ? "ただし、いま成功している別の JSP が " + choice.Regressions + " 件失敗します。" : "")
+                + "適用前に、ほかの JSP の動作と性能も確認してください。"
+                + (Failure.Source != null && Failure.Source.AlsoJspFile != null ? "web.xml の jsp-file から使う経路には設定が効かず、失敗が残ります。" : "");
         }
 
         internal SettingRemedy(Lane lane, UnitResult failure)
@@ -318,10 +556,7 @@ namespace JspAudit
             }
             if (Best != null)
             {
-                Advice = (lane.Kind == JspAudit.Lane.Estimate ? "推定では成功します。対象版の ZIP で実測してから適用してください。" : "この設定で成功することを実測しました。")
-                    + (Best.Regressions > 0 ? "ただし、いま成功している別の JSP が " + Best.Regressions + " 件失敗します。" : "")
-                    + "適用前に、ほかの JSP の動作と性能も確認してください。"
-                    + (failure.Source != null && failure.Source.AlsoJspFile != null ? "web.xml の jsp-file から使う経路には設定が効かず、失敗が残ります。" : "");
+                Advice = AdviceFor(Best);
                 return;
             }
             Diagnostic d = failure.Diagnostics.Find(delegate(Diagnostic x) { return x.Category == Classifier.MethodTooLong; });
@@ -427,7 +662,8 @@ namespace JspAudit
                 {
                     SettingResult r = t.Find(u.Key);
                     bool before = u.State == State.Measured || u.State == State.Partial;
-                    if (targets.Contains(u.Key))
+                    if (u.State == State.NotMeasured) { o.Unknown++; }
+                    else if (targets.Contains(u.Key))
                     {
                         if (t.Variant.Mask != 0 && SettingRemedy.Fixes(t, basis.Find(u.Key), r)) { o.Fixed++; }
                         else if (r != null && r.Compiled == false) { o.Left++; }
@@ -452,7 +688,7 @@ namespace JspAudit
             }
             foreach (SettingOutcome o in Outcomes)
             {
-                if (Best != null && o.Trial.Variant.Mask != 0 && o.Remaining == Best.Remaining && (Widest == null || Room(o) > Room(Widest))) { Widest = o; }
+                if (Best != null && o.Trial.Variant.Mask != 0 && o.Remaining == Best.Remaining && o.Broken.Count == Best.Broken.Count && o.Unknown == Best.Unknown && (Widest == null || Room(o) > Room(Widest))) { Widest = o; }
             }
             Verdict = Targets.Count == 0 ? (Others.Count + Outside.Count == 0 ? NoFailure : Unrelated) : Minimal.Count > 0 ? All : Targets.Count > Never.Count + Undecided.Count ? Some : None;
         }

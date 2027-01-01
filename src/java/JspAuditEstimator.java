@@ -4558,18 +4558,30 @@ public final class JspAuditEstimator {
         }
 
         static String remove(Iterable<? extends CompilationUnitTree> parsed, SourcePositions positions, String text, boolean shrink) {
-            StringBuilder b = new StringBuilder(text);
+            StringBuilder b = new StringBuilder(text.length());
+            int copied = 0;
             for (CompilationUnitTree t : parsed) {
                 Unused u = new Unused(t, positions, text, shrink);
                 u.scan(t, null);
-                u.edits.sort((x, y) -> (Integer) y[0] - (Integer) x[0]);
+                // 大量の out.write の置換で、後続のソースを毎回移動しない。診断用の改行だけを元の位置に残す。
+                u.edits.sort(java.util.Comparator.comparingInt(e -> (Integer) e[0]));
                 for (Object[] e : u.edits) {
                     int from = (Integer) e[0];
                     int to = (Integer) e[1];
-                    b.replace(from, to, e[2] + text.substring(from, to).replaceAll("[^\n]+", ""));
+                    // 位置が不正な構文木を使ってソースを壊さない。
+                    if (from < copied || to < from || to > text.length()) {
+                        return text;
+                    }
+                    b.append(text, copied, from).append(e[2]);
+                    for (int i = from; i < to; i++) {
+                        if (text.charAt(i) == '\n') {
+                            b.append('\n');
+                        }
+                    }
+                    copied = to;
                 }
             }
-            return b.toString();
+            return copied == 0 ? text : b.append(text, copied, text.length()).toString();
         }
 
         @Override
@@ -4619,6 +4631,17 @@ public final class JspAuditEstimator {
                     continue;
                 }
                 VariableTree v = (VariableTree) list.get(i);
+                // javac は「int x = 0, y = 1;」の両変数に同じ開始位置を返す。
+                // 個別に削ると宣言が壊れるので、一括宣言は残し、ほかの文の短縮は続ける。
+                int last = i;
+                while (last + 1 < list.size() && list.get(last + 1) instanceof VariableTree
+                    && position(list.get(last + 1), true) == position(v, true)) {
+                    last++;
+                }
+                if (last != i) {
+                    i = last;
+                    continue;
+                }
                 Uses u = new Uses(v.getName());
                 for (StatementTree s : uses.getOrDefault(v.getName().toString(), List.of())) {
                     if (order.get(s) > i && !u.read) {
@@ -5398,8 +5421,13 @@ public final class JspAuditEstimator {
             }
             // ECJ は static の初期化を最初に置く
             methods.sort(java.util.Comparator.comparing(m -> !pool.text(m[0]).equals("<clinit>")));
+            // LineNumberTable の定数プール索引は全メソッドで共通。クラスごとに一度だけ探す。
+            int line = 0;
+            for (int k = 1; k < pool.size() && line == 0; k++) {
+                line = pool.at(k) != 0 && pool.text(k).equals("LineNumberTable") ? k : 0;
+            }
             for (int[] m : methods) {
-                method(m);
+                method(m, line);
             }
 
             out.write(b, 0, 8);
@@ -5447,7 +5475,7 @@ public final class JspAuditEstimator {
             return result;
         }
 
-        private void method(int[] m) throws IOException {
+        private void method(int[] m, int line) throws IOException {
             pool.use(m[0]);
             pool.use(m[1]);
             int code = 0;
@@ -5467,10 +5495,6 @@ public final class JspAuditEstimator {
             }
             if (code != 0) {
                 pool.use("Code");
-                int line = 0;
-                for (int k = 1; k < pool.size() && line == 0; k++) {
-                    line = pool.at(k) != 0 && pool.text(k).equals("LineNumberTable") ? k : 0;
-                }
                 byte[] shaped = Reshape.code(Arrays.copyOfRange(b, code + 6, code + 6 + u4(code + 2)), line, pool);
                 codes.put(code + 2, shaped);
                 int size = java.nio.ByteBuffer.wrap(shaped).getInt(4);

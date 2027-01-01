@@ -143,10 +143,43 @@ $wrong = @($t6 | Where-Object { $_.ContainsKey('メソッド長（バイト）')
 Add-Case 'G-derived' '06 の残りと使用率（丸め前の値）を再計算して一致' 0 $wrong
 $lost = @(foreach ($s in $book.Values) { foreach ($c in $s.Values) { if ($c[0] -eq 's' -and $c[1] -match '\?\?') { $c[1] } } })
 Add-Case 'G-names' '日本語のファイル名が ? に化けた値を、どのシートにも出さない' 0 $lost.Count ($lost -join ' / ')
-Add-Case 'G-sheets' '基準の 9 シートと、設定の比較・対策・詳細の 3 シートがそろう' '01_調査概要,02_版間比較,03_優先調査,04_JSP一覧,05_クラス明細,06_メソッド明細,07_取込関係,08_エラー・未測定,09_実行条件,10_設定別比較,11_新版の失敗対策,12_設定別の詳細' (@($book.Keys) -join ',')
+Add-Case 'G-sheets' '基準の 9 シートと、設定の比較・対策・詳細・増減理由の 4 シートがそろう' '01_調査概要,02_版間比較,03_優先調査,04_JSP一覧,05_クラス明細,06_メソッド明細,07_取込関係,08_エラー・未測定,09_実行条件,10_設定別比較,11_新版の失敗対策,12_設定別の詳細,13_バイト数の増減理由' (@($book.Keys) -join ',')
 $t10 = @(Get-Table $book['10_設定別比較'] '対象の JSP')
 $t11 = @(Get-Table $book['11_新版の失敗対策'] '対象の JSP')
 $t12 = @(Get-Table $book['12_設定別の詳細'] '対象の JSP')
+$t13 = @(Get-Table $book['13_バイト数の増減理由'] '対象の JSP')
+# 大文字・小文字だけ異なる JSP も区別し、両版・全設定の数値と説明を照合する。
+$reasons = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+foreach ($row in $t13) { $reasons.Add("$($row['版'])/$($row['設定'])$($row['対象の JSP'])", $row) }
+$bad = 0
+foreach ($trial in $d.settingTrials) {
+    if ($trial.variant -eq '基準') { continue }
+    $ver = if ($trial.lane -eq 'new') { '8.1.9' } else { '8.1.0' }
+    foreach ($u in $trial.units) {
+        $base = Get-Unit $d $trial.lane $u.key
+        $x = $reasons["$ver/$($trial.variant)$($u.key)"]
+        if ("$($x['変更前'])" -ne "$($base.max)" -or "$($x['設定後'])" -ne "$($u.max)" -or "$($x['差'])" -ne "$($u.diffMax)" -or
+            -not $u.explanation -or -not $u.effects -or $x['最大メソッド長の変化'] -cne $u.explanation -or
+            $x['ほかの設定を固定して 1 つだけ追加したときの違い'] -cne $u.effects) { $bad++ }
+    }
+}
+Add-Case 'G-reason-values' '13 は JSP・共有タグごとに両版の 7 通りのバイト数、差、説明を JSON と一致させる' "$($d.comparisons.Count * 14)/0" "$($t13.Count)/$bad"
+$effects = 'ほかの設定を固定して 1 つだけ追加したときの違い'
+$why = '最大メソッド長の変化'
+$lines = $reasons['8.1.9/①/limit/near-95.jsp']
+$pair = $reasons['8.1.9/①②/limit/near-95.jsp']
+$triple = $reasons['8.1.9/①②③/limit/new-danger.jsp']
+Add-Case 'G-reason-lines' '①は生成 Java の書き出し箇所数で説明し、①②で効果が重なることを示す' 'True/True/True' "$($lines[$effects] -like '*7,951 か所から*減*')/$($pair[$effects] -like '*② に ① を追加*増減なし*文字配列*')/$($pair['設定後'] -eq $reasons['8.1.9/②/limit/near-95.jsp']['設定後'])"
+$bad = 0
+foreach ($pairing in @(@('②③','①'), @('①③','②'), @('①②','③'))) {
+    $diff = $triple['設定後'] - $reasons["8.1.9/$($pairing[0])/limit/new-danger.jsp"]['設定後']
+    $effect = if ($diff -eq 0) { '増減なし' } else { [Math]::Abs($diff).ToString('N0') + $(if ($diff -lt 0) { ' バイト減' } else { ' バイト増' }) }
+    if ($triple[$effects] -notlike "*$($pairing[0]) に $($pairing[1]) を追加　$effect*") { $bad++ }
+}
+Add-Case 'G-reason-triple' '①②③の効果は 1 つずつ外した全 3 条件から差を検算できる' 0 $bad
+Add-Case 'G-reason-pooling' '同じタグの③が旧版で増加・新版で減少することを区別し、返却判定の変化を示す' 'True/True' "$($reasons['8.1.0/③/limit/jump.jsp'][$effects] -like '*バイト増*個別*')/$($reasons['8.1.9/③/limit/jump.jsp'][$effects] -like '*バイト減*返却済み*282 か所*')"
+Add-Case 'G-reason-methods' '最大メソッド以外の初期化・タグ処理の増減と、分量の大きい取り込み元を示す' 'True/True/True' "$($pair[$effects] -like '*初期化*バイト増*')/$($reasons['8.1.9/③/tag/jstl.jsp'][$effects] -like '*増減なし*補助メソッドの合計*バイト減*')/$($reasons['8.1.9/①/include/small-parent.jsp'][$why] -like '*52,785 バイト*/WEB-INF/inc/big.jspf*')"
+Add-Case 'G-reason-moved' '最長メソッドの交代、専用ページ、参照タグの失敗、変更前の長さが不明な場合を区別する' 'True/True/True/True' "$($reasons['8.1.9/②/max/helper-method.jsp'][$why] -like '*_jspx_meth_*から _jspService*')/$($reasons['8.1.9/①/named/entry.page'][$why] -like '*jsp-file*適用されません*')/$($reasons['8.1.9/①/error/uses-long-tag.jsp'][$why] -like '*too-long.tag*')/$($reasons['8.1.9/①/limit/over.jsp'][$why] -like '*削減量は不明*')"
 $variants = '基準,①,②,③,①②,①③,②③,①②③'
 Add-Case 'G-trial-rows' '10 は 1 行 1 対象、12 は対象ごとに変更なしと 7 通り、11 は新版の全失敗を載せる' "$($d.comparisons.Count)/$($d.comparisons.Count * 8)/$(@($e.units | Where-Object { $_.state -like '*失敗' }).Count)" "$($t10.Count)/$($t12.Count)/$($t11.Count)"
 $bad = 0
@@ -228,4 +261,18 @@ Add-Case 'G-02-order' '02 の並び順' '旧成功→新メソッド長超過,�
 $first = ($book['01_調査概要'].Values | ForEach-Object { $_[1] }) -join ' '
 Add-Case 'G-01-zip' '実測だけの概要に推定の案内を混ぜない' 'True/False' "$($first -like '*実測で判定できた*')/$($first -like '*推定値*')"
 Remove-Item -LiteralPath $r.Info.work -Recurse -Force
+
+# ①②が既に有効なら実際のコンパイルは基準と③だけ。結果を再利用しても 7 通りの説明を表示する。
+$config = Join-Path $wars 'preset.json'
+[IO.File]::WriteAllText($config, '{"mapped-file":false,"generate-strings-as-char-arrays":true}')
+$request = New-JspAuditRequest @{ War = $war; NewZip = $zips.NewZip; NewConfig = $config; Java = $JdkHome; TrustWar = $true; OutDir = (Join-Path $WorkRoot 'out-preset'); WorkDir = (Join-Path $WorkRoot 'work-compile') }
+$run = [JspAudit.AuditRun]::new((New-JspAuditPlan $request -SkipProbe).Options)
+$run.Start()
+if (-not $run.Wait(120000)) { $run.Cancel(); throw '設定済みの項目を含む測定が時間内に終わりませんでした。' }
+$preset = (Read-Json $run.JsonPath).settingTrials
+$pages = 2 * $preset[0].pages
+Add-Case 'G-reuse-progress' '基準と③のみを実行し、進捗が全件に達する' "8/$pages/$pages" "$($preset.Count)/$($run.Progress.Done)/$($run.Progress.Total)"
+$already = @($preset[4].units | Where-Object { $_.key -ceq '/limit/new-danger.jsp' })[0]
+$again = @($preset[7].units | Where-Object { $_.key -ceq $already.key })[0]
+Add-Case 'G-reuse-reason' '設定済みの①②の差は 0。①②③では③の効果だけを説明する' '基準/0/③/True/True' "$($preset[4].sameAs)/$($already.diffMax)/$($preset[7].sameAs)/$($again.diffMax -lt 0)/$($again.effects -like '*① を追加*既に設定済み*② を追加*既に設定済み*③ を追加*バイト減*')"
 Complete-TestGroup

@@ -60,6 +60,10 @@ if ($Part -eq 'Estimate') {
             Add-Case "H-$w-state-$s" "成功・上限超過・失敗の判定が zip モードと一致する（$w.war、$($c.Count) 件）" '' (@($c.Differ) -join ' ; ') $e.Info.json
             [void]$all.AddRange($c.Errors); $same += $c.Same; $n += $c.Measured
         }
+        if ($w -eq 'steps') {
+            $multi = Get-Unit $e.Data 'estNew' '/step/multi-variable.jsp'
+            Add-Case 'H-over-multi' '複数変数をまとめて宣言した JSP でも出力文を短縮して上限超過時の長さを推定できる' $true ($multi.estimatedOverLimit -gt 65535) $multi.detail
+        }
         if ($w -eq 'main') { $main = $e }
     }
     $max = @($all | Sort-Object Percent -Descending)[0]
@@ -72,6 +76,8 @@ if ($Part -eq 'Estimate') {
     Add-Case 'H-over' '上限を超えた JSP には、推定の大きさを示す' $true ("$($over.detail)" -match '推定 6\d,\d{3} バイト') "$($over.detail)"
     Add-Case 'H-console' '画面の出力で、推定値であることを示す' $true ($main.Text -like '*憶測モードのメソッド長は推定値*') (($main.Text -split "\r?\n" | Where-Object { $_ -like "*憶測モードのメソッド長は推定値*" }) -join " ")
     $book = Read-Xlsx $main.Info.excel
+    $why = @(Get-Table $book['13_バイト数の増減理由'] '対象の JSP' | Where-Object { $_['版'] -eq '8.1.9' -and $_['対象の JSP'] -eq '/limit/over.jsp' -and $_['設定'] -eq '③' })[0]
+    Add-Case 'H-reason-over' '推定できた上限超過の長さは数値で載せ、測定成功時の差と混ぜない' 'True/True/True/False' "$($why['変更前'] -gt 65535)/$($why['設定後'] -gt 65535)/$($why['設定後の結果'] -like '推定*上限超過*')/$($why.ContainsKey('差'))"
     $advice = @($d.newVersionRemedies | Where-Object { $_.key -eq '/limit/over.jsp' })[0]
     Add-Case 'H-variants' '憶測モードでは全 16 条件を推定として記録し、成功した候補も実測を促す' '16/0/True' "$($d.settingTrials.Count)/$(@($d.settingTrials | Where-Object { $_.kind -ne '推定' }).Count)/$($advice.advice -like '*推定では成功*実測してから*')" $advice.advice
     $bad = @(foreach ($s in $book.Keys) { if (-not @($book[$s].Values | Where-Object { $_[0] -eq 's' -and $_[1] -like '*推定値*' }).Count) { $s } })

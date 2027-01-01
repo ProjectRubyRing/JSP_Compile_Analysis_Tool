@@ -231,6 +231,7 @@ function New-StepsWar([string]$Path) {
         foreach ($n in 100, 200, 240, 260, 270, 275, 280, 285, 290, 300, 400, 430, 450, 460, 470) {
             Add-Text $z ('step/iftags-{0:D3}.jsp' -f $n) ("$Page$Core`n" + (Get-IfTags $n))
         }
+        Add-Text $z 'step/multi-variable.jsp' ("$Page<% int x = 0, y = 1; %>`n" + (Get-Lines 8400))
         Add-Text $z 'after-all.jsp' "$Page`n<p>超過したページの後も処理が続くことの確認</p>`n"
     }
 }

@@ -270,6 +270,9 @@ namespace JspAudit
         public long? MainBytes;
         public long? TotalBytes;
         public long? ServiceBytes;
+        // 推定器が上限超過時に返した長さ。生成に成功した class の最大値とは別に扱う。
+        internal int? EstimatedOverLimit;
+        internal GeneratedJava Generated;
         public long? Max;
         public ClassRecord MaxClass;
         public MethodInfo MaxMethod;
@@ -355,6 +358,13 @@ namespace JspAudit
         public string JavaVersion { get { return Engine == null ? null : Json.Str(Json.Obj(Json.Get(Engine, "java")), "runtime"); } }
         public string JastowVersion { get { return Engine == null ? null : Json.Str(Engine, "jastowVersion"); } }
         public string EcjVersion { get { return Engine == null ? null : Json.Str(Engine, "ecjVersion"); } }
+
+        internal Dictionary<string, object> OptionsFor(UnitResult u)
+        {
+            if (u.Source == null || u.Source.JspFileServlet == null) { return Options; }
+            Dictionary<string, object> options;
+            return JspFileOptions.TryGetValue(u.Source.JspFileServlet, out options) ? options : null;
+        }
 
         public UnitResult Find(string key)
         {
@@ -4800,6 +4810,11 @@ namespace JspAudit
                 Classifier.Apply(d, Json.Str(x, "src"), type);
                 string given = Json.Str(x, "category");
                 if (given != null) { d.Category = given; d.Advice = Classifier.Advice(given); }
+                if (lane.Kind == Lane.Estimate && u.FailedTag == null && d.Category == Classifier.MethodTooLong)
+                {
+                    int? size = Json.Int(x, "size");
+                    if (size > Thresholds.Limit && (!u.EstimatedOverLimit.HasValue || size > u.EstimatedOverLimit)) { u.EstimatedOverLimit = size; }
+                }
                 d.Message = Clean(d.Message);
                 string cycle = run.War.CycleOf(u.Key);
                 if (cycle != null && (type == "java.lang.StackOverflowError" || d.Id == "JBWEB004086"))
@@ -4814,6 +4829,10 @@ namespace JspAudit
                     d.Advice = Classifier.Advice(Classifier.TagFailure) + ": " + u.FailedTag;
                 }
                 u.Diagnostics.Add(d);
+            }
+            if (!run.Options.SkipSettingComparison && (Json.Bool(e, "ok") || Json.Str(e, "phase") == "compile"))
+            {
+                u.Generated = GeneratedJava.Read(u, lane);
             }
             if (Json.Bool(e, "ok")) { Measure(u, e); }
             else
@@ -4859,8 +4878,8 @@ namespace JspAudit
             if (u.SmapPath == null || !File.Exists(u.SmapPath) || !File.Exists(u.JavaPath)) { return; }
             Smap map = Smap.Parse(File.ReadAllText(u.SmapPath, Encoding.UTF8));
             if (map == null) { return; }
-            int total = 0;
-            using (StreamReader r = new StreamReader(u.JavaPath)) { while (r.ReadLine() != null) { total++; } }
+            int total = u.Generated == null ? 0 : u.Generated.Lines;
+            if (total == 0) { using (StreamReader r = new StreamReader(u.JavaPath)) { while (r.ReadLine() != null) { total++; } } }
             Dictionary<string, int> count = map.CountLines(total);
             foreach (IncludeRel r in u.Includes)
             {
@@ -4948,7 +4967,7 @@ namespace JspAudit
                 if (isMain) { u.MainClass = c; }
                 u.Classes.Add(c);
             }
-            ClassReader.Summarize(u, run.Options.Thresholds, run.War);
+            ClassReader.Summarize(u, run.Options.Thresholds, run.War, !lane.IsTrial);
         }
     }
 
@@ -5063,6 +5082,12 @@ namespace JspAudit
         /// </summary>
         public static void Summarize(UnitResult u, Thresholds t, WarInventory war)
         {
+            Summarize(u, t, war, true);
+        }
+
+        // 追加条件では取込元別の明細を出力しない。最大メソッドの決定と欠損検査は基準と同じにする。
+        internal static void Summarize(UnitResult u, Thresholds t, WarInventory war, bool attributeLines)
+        {
             List<string> gaps = new List<string>();
             if (u.MainClass == null) { gaps.Add("主クラスが見つからない"); }
             HashSet<string> have = new HashSet<string>(StringComparer.Ordinal);
@@ -5091,7 +5116,7 @@ namespace JspAudit
             }
             u.MainBytes = u.MainClass == null ? null : (long?)u.MainClass.Bytes;
             u.TotalBytes = u.Classes.Count == 0 ? null : (long?)total;
-            if (u.Max.HasValue)
+            if (attributeLines && u.Max.HasValue)
             {
                 u.Area = Areas.Describe(u.MaxMethod.Name, u.MainClass != null && u.MaxClass != u.MainClass, u.IsTag);
                 string sde = u.MaxClass.File.SourceDebugExtension ?? (u.MainClass != null && u.MainClass.Parsed ? u.MainClass.File.SourceDebugExtension : null);
@@ -6442,7 +6467,16 @@ namespace JspAudit
         {
             int pages = War.Items.FindAll(delegate(SourceItem s) { return s.IsPage; }).Count;
             List<Lane> compile = Options.Compile ? Lanes.FindAll(delegate(Lane l) { return l.Requested && l.Status != "失敗" && l.Kind != Lane.Existing; }) : new List<Lane>();
-            Progress.SetTotal(pages * compile.Count * (Options.SkipSettingComparison ? 1 : JspVariant.All.Length));
+            // 既に有効な設定の組み合わせは再利用する。実際に起動する条件だけを進捗の分母にする。
+            List<KeyValuePair<Lane, JspVariant>> work = new List<KeyValuePair<Lane, JspVariant>>();
+            if (!Options.SkipSettingComparison && pages > 0)
+            {
+                foreach (JspVariant v in JspVariant.All)
+                {
+                    foreach (Lane basis in compile) { if (v.Mask != 0 && v.Reduced(basis) == v) { work.Add(new KeyValuePair<Lane, JspVariant>(basis, v)); } }
+                }
+            }
+            Progress.SetTotal(pages * (compile.Count + work.Count));
             if (War.Extracted)
             {
                 ResourceList = Path.Combine(WorkDir, "resources.tsv");
@@ -6465,12 +6499,6 @@ namespace JspAudit
             ReadExisting();
             if (Options.SkipSettingComparison || pages == 0 || compile.Count == 0) { return; }
             // 基準の両版と既存生成物を先に確保する。追加条件の失敗は基準の判定や終了コードに混ぜない。
-            List<KeyValuePair<Lane, JspVariant>> work = new List<KeyValuePair<Lane, JspVariant>>();
-            foreach (JspVariant v in JspVariant.All)
-            {
-                // 基準ですでに指定の値になっている属性だけの条件は、同じ入力になるので測り直さない
-                foreach (Lane basis in compile) { if (v.Mask != 0 && v.Reduced(basis) == v) { work.Add(new KeyValuePair<Lane, JspVariant>(basis, v)); } }
-            }
             SettingTrial[] done = new SettingTrial[work.Count];
             RunAll(work.Count, parallel, delegate(int i)
             {
@@ -6495,6 +6523,7 @@ namespace JspAudit
                     if (same == variant) { basis.Trials.Add(done[at]); }
                     else { basis.Trials.Add(new SettingTrial(variant, basis, at < 0 ? basis.Trials[0] : done[at])); }
                 }
+                SettingExplanation.Build(basis);
             }
         }
 
