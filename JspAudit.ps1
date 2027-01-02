@@ -69,13 +69,24 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
-$modules = Join-Path $PSScriptRoot 'modules'
-$core = Join-Path $modules 'JspAudit.Core.psm1'
-if (-not (Test-Path -LiteralPath $core)) {
-    Write-Host 'modules\JspAudit.Core.psm1 がありません。ZIP をすべて展開してから実行してください。'
-    exit 4
+function Get-JspAuditModulePath([string]$Name) {
+    $path = Join-Path $PSScriptRoot "modules\$Name"
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        Write-Host "modules\$Name がありません。ZIP をすべて展開してから実行してください。"
+        exit 4
+    }
+    # Windows PowerShell 5.1 は BOM がないと ANSI で読み、日本語の直後の引用符まで失うことがある。
+    if ($PSVersionTable.PSVersion.Major -eq 5) {
+        $bom = Get-Content -LiteralPath $path -Encoding Byte -TotalCount 3
+        if (($bom -join ',') -ne ((0xEF, 0xBB, 0xBF) -join ',')) {
+            Write-Host "modules\$Name が BOM 付き UTF-8 ではありません。信頼できる配布 ZIP を新しいフォルダーにすべて展開し直してください。"
+            exit 4
+        }
+    }
+    return $path
 }
-Import-Module $core -Force -DisableNameChecking
+
+Import-Module (Get-JspAuditModulePath 'JspAudit.Core.psm1') -Force -DisableNameChecking
 $blocker = Get-JspAuditBlocker
 if ($blocker) { Write-Host $blocker; exit 5 }
 
@@ -100,7 +111,7 @@ foreach ($k in 'War', 'OutDir', 'WorkDir', 'Java', 'OldZip', 'NewZip', 'NewManag
 }
 
 if (-not $Cli) {
-    Import-Module (Join-Path $modules 'JspAudit.Gui.psm1') -Force -DisableNameChecking
+    Import-Module (Get-JspAuditModulePath 'JspAudit.Gui.psm1') -Force -DisableNameChecking
     # 個々の解析の成否は画面と帳票で示す。ここでは画面を正常に閉じたことだけを返す
     [void](Show-JspAuditWindow -Values $values)
     exit 0
@@ -181,6 +192,10 @@ JspAudit.ps1 を直接実行してください。その回だけ許可され、P
   4. 新しく展開したフォルダーの Start-JspAudit.bat を実行する
 
 入手元を信頼できない場合は、実行しないでください。
+
+[startup-14]
+JspAudit.ps1 が BOM 付き UTF-8 ではありません。
+信頼できる配布 ZIP を新しいフォルダーにすべて展開し直してください。
 
 [startup-help]
 ==============================================================

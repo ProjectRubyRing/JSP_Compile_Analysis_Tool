@@ -90,7 +90,8 @@ function Start-Audit([hashtable]$Arguments, [string]$ToolRoot) {
         else { [void]$list.Add("-$k"); [void]$list.Add("`"$($Arguments[$k])`"") }
     }
     # 1 回の調査は 1 GB ほど使う。空きメモリーを超えて同時に動かすと、ページファイルが膨らみ、かえって遅くなる
-    $free = (Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).FreePhysicalMemory
+    # CIM の参照が許可されていない場合は、StrictMode でも下の既定値を使えるようにする。
+    $free = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FreePhysicalMemory
     $slots = [Math]::Min([int]([Environment]::ProcessorCount / 2), $(if ($free) { [int][Math]::Floor($free / 1MB) } else { 2 }))
     New-Object JspAuditTest.CliRun("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", ($list -join ' '), [Math]::Max(2, $slots))
 }

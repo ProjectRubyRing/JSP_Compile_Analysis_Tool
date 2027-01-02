@@ -52,6 +52,31 @@ $r = Start-Bat $bat '' 'RemoteSigned' ''
 Add-Case 'G-motw-help' 'インターネットから入手した印（Zone.Identifier）が残っているとき、ブロック解除の手順を示す' 'True/5' "$($r.Text -like '*インターネットから入手した*プロパティ*許可する*')/$($r.Exit)"
 foreach ($f in @(Get-ChildItem -LiteralPath $dir -Recurse -File)) { Unblock-File -LiteralPath $f.FullName }
 
+# --- Y で起動する経路。試験用コピーでだけ ShowDialog を差し替え、画面を表示せずに実際の部品を確認する ---
+$probe = @'
+
+Update-TypeData -TypeName System.Windows.Window -MemberType ScriptMethod -MemberName ShowDialog -Force -Value {
+    $headers = $this.FindName('ProductPanel').Children | ForEach-Object { $_.Header }
+    Write-Host "GUI: $($this.Title) / $($headers -join ' / ')"
+    $this.Close()
+}
+'@
+[IO.File]::AppendAllText((Join-Path $dir 'modules\JspAudit.Core.psm1'), $probe)
+$r = Start-Bat $bat '' 'Restricted' 'Y'
+$shown = $r.Text.Contains('[Y/N]') -and $r.Text -like '*GUI: JSP 65,535 バイト上限調査*製品 *（旧版）*製品 *（新版）*'
+Add-Case 'G-policy-yes' 'Y で画面を組み立て、旧版・新版を日本語で表示できる' '0/True' "$($r.Exit)/$shown" $r.Text
+
+foreach ($name in 'modules\JspAudit.Gui.psm1', 'modules\JspAudit.Core.psm1', 'JspAudit.ps1') {
+    $file = Join-Path $dir $name
+    $bytes = [IO.File]::ReadAllBytes($file)
+    try {
+        [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file), (New-Object Text.UTF8Encoding($false)))
+        $r = Start-Bat $bat '' 'Restricted' 'Y'
+        $explained = $r.Text.Contains($name) -and $r.Text -like '*BOM*ZIP*' -and $r.Text -notmatch 'ParserError|UnexpectedToken|MissingCatchOrFinally|GUI:'
+        Add-Case "G-bom-$([IO.Path]::GetFileNameWithoutExtension($file))" "$name の BOM がない場合は、構文エラーの前に対象ファイルと復旧手順を示す" '4/True' "$($r.Exit)/$explained" $r.Text
+    } finally { [IO.File]::WriteAllBytes($file, $bytes) }
+}
+
 # --- 展開せずに BAT だけを実行した場合 ---
 $alone = Join-Path $WorkRoot 'bat だけ'; [void][IO.Directory]::CreateDirectory($alone); Copy-Item -LiteralPath $bat -Destination $alone
 $r = Start-Bat (Join-Path $alone 'Start-JspAudit.bat') '' 'RemoteSigned' ''

@@ -1,0 +1,7 @@
+# Windows PowerShell 5.1 uses the system code page for files without a BOM.
+[*.{ps1,psm1}]
+charset = utf-8-bom
+end_of_line = crlf
+
+[*.bat]
+end_of_line = crlf

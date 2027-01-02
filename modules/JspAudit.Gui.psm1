@@ -1,4 +1,5 @@
-﻿# 日本語の画面（WPF）。解析は C# の専用スレッドで動き、画面側は 0.3 秒ごとに進捗を読むだけにする。
+﻿# 日本語の画面（WPF）。Windows PowerShell 5.1 で日本語の後の引用符を誤読しないよう、UTF-8 BOM を維持する。
+# 解析は C# の専用スレッドで動き、画面側は 0.3 秒ごとに進捗を読むだけにする。
 Set-StrictMode -Version 2.0
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 

@@ -331,6 +331,7 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -Mode E
 | 表示 | 対処 |
 |---|---|
 | スクリプトの実行が無効になっています | `Y` を押す（今回だけ許可。PC の設定は変わりません） |
+| 「BOM 付き UTF-8 ではありません」、または `Y` の後に `JspAudit.Gui.psm1` の `New`、`<`、`Try` のエラーが続く | 信頼できる配布 ZIP を新しいフォルダーにすべて展開し、そこにある `Start-JspAudit.bat` を実行する。編集した場合は下記の保存形式も確認する |
 | 「インターネットから入手した」という印が付いている | 展開前の ZIP のプロパティで「許可する」にチェックし、展開し直す |
 | 組織の設定により、スクリプトを実行できません | 情報システム部門に、このフォルダーのスクリプトの許可を依頼する |
 | 制限付き言語モード | 同上（アプリケーション制御が働いている） |
@@ -352,3 +353,18 @@ powershell.exe -NoProfile -File JspAudit.ps1 -Cli -War app.war -TrustWar -Mode E
 | `build` | 配布ファイルの検査と ZIP の作成 |
 
 配布 ZIP の作り方、試験の実行方法、結果の確認方法は [ビルドと試験](docs/BUILD.md) にまとめています。
+
+### 起動エラーの再発防止（開発者・AI 向け）
+
+`Start-JspAudit.bat` は Windows PowerShell 5.1（`powershell.exe`）を使います。日本語環境（CP932）で `modules\JspAudit.Gui.psm1` の UTF-8 BOM を外すと、`'旧版'` の閉じ引用符が正しく読み取れず、`New`（修正前の 165 行 63 文字）、`<`、`Catch` / `Finally` のエラーが連鎖しました。式や `try` を書き換える前に、配置先のファイルの先頭 3 バイトを確認してください。
+
+- `.ps1` と `.psm1` は **UTF-8（BOM 付き、先頭が `EF BB BF`）・CRLF**、`.bat` は **ASCII（BOM なし）・CRLF** で保存します。PowerShell 7 で書き戻すときは `-Encoding utf8BOM` を指定し、パッチや自動整形の後も確認してください。
+- BAT は `JspAudit.ps1` の実行前に、起動スクリプトは各モジュールの読み込み前に BOM を確認します。欠落時は対象ファイルと復旧手順を表示して終了コード 4 で停止します。配置ファイルの自動書き換えや実行ポリシーの恒久変更は行いません。
+- `-Cli` の実行だけでは GUI は読み込まれません。`Bat` 試験は `Y` を入力して旧版・新版の見出しまで作れることと、3 ファイルから個別に BOM を外した場合の案内を確認します。配布ビルドは文字コード・改行と PowerShell の構文を検査します。
+
+変更後は次の 2 つを実行します。`JAVA_HOME` が未設定の場合は、JDK 17 以上のフォルダーを `-JdkHome` に指定してください。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Run-Tests.ps1 -Group Bat -JdkHome "$env:JAVA_HOME" -ResultDir .\build\cache\bat-results
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File build\Build.ps1 -Task DistZip
+```

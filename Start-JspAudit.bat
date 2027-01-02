@@ -14,7 +14,15 @@ if not exist "%~dp0JspAudit.ps1" goto :nofile
 
 rem Scripts are disabled by default on Windows clients. An inline -Command is not subject to that policy, so check first and explain.
 rem 10: disabled by the Windows default / 11: same, with arguments / 12: decided by the organization / 13: files are marked as downloaded
-"%PS_EXE%" -NoProfile -Command "$c = 0; $p = Get-ExecutionPolicy; $z = Get-Content -LiteralPath (Join-Path $env:JSPAUDIT_HOME 'JspAudit.ps1') -Stream Zone.Identifier -ErrorAction SilentlyContinue; $g = Get-ExecutionPolicy -List | Where-Object { $_.Scope -like '*Policy' -and $_.ExecutionPolicy -ne 'Undefined' }; if ($p -eq 'AllSigned' -or ($p -eq 'Restricted' -and $g)) { $c = 12 } elseif ($p -ne 'Bypass' -and $z -match 'ZoneId=[34]') { $c = 13 } elseif ($p -eq 'Restricted') { $c = 10; if ($env:JSPAUDIT_ARGS) { $c = 11 } }; exit $c"
+rem 14: Windows PowerShell needs the UTF-8 BOM before it can parse the entry script.
+"%PS_EXE%" -NoProfile -Command ^
+    "$c = 0; $p = Get-ExecutionPolicy; $file = Join-Path $env:JSPAUDIT_HOME 'JspAudit.ps1';" ^
+    "$z = Get-Content -LiteralPath $file -Stream Zone.Identifier -ErrorAction SilentlyContinue;" ^
+    "$g = Get-ExecutionPolicy -List | Where-Object { $_.Scope -like '*Policy' -and $_.ExecutionPolicy -ne 'Undefined' };" ^
+    "if ($p -eq 'AllSigned' -or ($p -eq 'Restricted' -and $g)) { $c = 12 }" ^
+    "elseif ($p -ne 'Bypass' -and $z -match 'ZoneId=[34]') { $c = 13 }" ^
+    "elseif (((Get-Content -LiteralPath $file -Encoding Byte -TotalCount 3) -join ',') -ne ((0xEF, 0xBB, 0xBF) -join ',')) { $c = 14 }" ^
+    "elseif ($p -eq 'Restricted') { $c = 10; if ($env:JSPAUDIT_ARGS) { $c = 11 } }; exit $c"
 set "JSPAUDIT_MESSAGE=%ERRORLEVEL%"
 if not "%JSPAUDIT_MESSAGE%"=="0" (
     call :message
@@ -43,6 +51,7 @@ goto :wait
 
 :blocked
 set "RC=5"
+if "%JSPAUDIT_MESSAGE%"=="14" set "RC=4"
 if defined JSPAUDIT_ARGS goto :end
 
 :wait
